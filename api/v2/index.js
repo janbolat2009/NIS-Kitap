@@ -17,7 +17,7 @@ import { manualAdjust, reverseEntry, rebuildAggregates } from '../_lib/domain/po
 import {
   createReservation, cancelMine, cancelByStaff, prepare, issue, returnBook, directIssue, expireAll, listReservations, adjustFund, inventoryLog,
 } from '../_lib/domain/loans.js';
-import { notifyReservation, mailStatus, mailConfig } from '../_lib/domain/mail.js';
+import { notifyReservation, mailStatus, mailConfig, sendMyVerificationEmail } from '../_lib/domain/mail.js';
 import { upsertMyReview, deleteMyReview, listReviews, moderateReview } from '../_lib/domain/reviews.js';
 import { saveCatalogItem, claimReward, awardReward, decideIssue, listIssues } from '../_lib/domain/rewards.js';
 import {
