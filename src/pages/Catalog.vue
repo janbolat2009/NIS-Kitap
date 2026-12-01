@@ -141,25 +141,7 @@
           </div>
         </div>
 
-        <div v-else class="books-grid-wrapper">
-          <div class="books-grid">
-            <BookCard 
-              v-for="book in visibleBooks" 
-              :key="book._id" 
-              :book="book" 
-            />
-          </div>
-
-          <!-- Load More Button -->
-          <div v-if="visibleBooks.length < filteredBooks.length" class="load-more-row">
-            <button class="apple-btn-secondary load-more-btn" @click="loadMore">
-              <span>{{ t('catalog.loadMore') }} ({{ filteredBooks.length - visibleBooks.length }})</span>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
-          </div>
-        </div>
+        <BookGrid v-else :books="visibleBooks" :remaining="filteredBooks.length - visibleBooks.length" @more="loadMore" />
       </div>
     </div>
 
@@ -186,9 +168,9 @@
 <script>
 import { watch as watchShell } from 'vue';
 import { openLogin } from '@/stores/ui';
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import BookCard from '@/components/BookCard.vue';
+import BookGrid from '@/components/BookGrid.vue';
 import FilterModal from '@/components/FilterModal.vue';
 import ActiveFilters from '@/components/ActiveFilters.vue';
 import { normalizeBookSearch } from '@/lib/bookSearch';
@@ -199,7 +181,7 @@ import { bindSessionRefs } from '@/stores/session';
 export default {
   name: 'Catalog',
   components: {
-    BookCard,
+    BookGrid,
     FilterModal,
     ActiveFilters,
   },
@@ -217,7 +199,7 @@ export default {
     const showProfile = ref(false);
     const showFilterModal = ref(false);
 
-    const allBooks = ref([]);
+    const allBooks = shallowRef([]);
     const loading = ref(true);
 
     const searchQuery = ref('');
@@ -431,8 +413,7 @@ export default {
       if (searchQuery.value.trim()) {
         const words = normalizeBookSearch(searchQuery.value).trim().split(/\s+/);
         list = list.filter((b) => {
-          const text = normalizeBookSearch([b.title, b.author, ...(Array.isArray(b.genre) ? b.genre : [b.genre])].join(' '));
-          return words.every((word) => text.includes(word));
+          return words.every((word) => b._search.includes(word));
         });
       }
 

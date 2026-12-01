@@ -39,7 +39,7 @@
 
           <div class="lang-stats-pill">
             <span>{{ t('catalog.foundCount') }}</span>
-            <strong>{{ filteredBooks.length }}</strong>
+            <strong>{{ filtered.length }}</strong>
           </div>
         </div>
 
@@ -79,199 +79,57 @@
           <div v-for="n in 8" :key="n" class="skeleton-card glass-panel"></div>
         </div>
 
-        <div v-else-if="filteredBooks.length === 0" class="empty-state glass-panel">
+        <div v-else-if="filtered.length === 0" class="empty-state glass-panel">
           <h3>{{ t('catalog.emptyTitle') }}</h3>
           <p>{{ t('catalog.emptyDesc') }}</p>
           <button class="apple-btn-primary" @click="resetFilters">{{ t('catalog.resetAll') }}</button>
         </div>
 
-        <div v-else class="books-grid-wrapper">
-          <div class="books-grid">
-            <BookCard 
-              v-for="book in filteredBooks" 
-              :key="book._id" 
-              :book="book" 
-            />
-          </div>
-        </div>
+        <BookGrid v-else :books="visible" :remaining="filtered.length - visible.length" @more="loadMore" />
       </div>
     </main>
-
-    <!-- Modals -->
-
 
   </div>
 </template>
 
-<script>
-import { watch as watchShell } from 'vue';
-import { openLogin } from '@/stores/ui';
-import { ref, computed, onMounted } from 'vue';
+<script setup>
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import BookCard from '@/components/BookCard.vue';
+import BookGrid from '@/components/BookGrid.vue';
 import { getBooksByLanguage, matchGenre } from '@/services/bookService';
+import { useBookList } from '@/lib/useBookList';
 import { t } from '@/i18n';
-import { bindSessionRefs } from '@/stores/session';
 
-export default {
-  name: 'LanguageBookView',
-  components: {
-    BookCard,
-  },
-  props: {
-    languageTitle: {
-      type: String,
-      required: true,
-    },
-    languageDisplayName: {
-      type: String,
-      required: true,
-    },
-    languageDesc: {
-      type: String,
-      default: '',
-    },
-    flagEmoji: {
-      type: String,
-      default: '',
-    },
-  },
-  setup(props) {
-    const router = useRouter();
-    const books = ref([]);
-    const loading = ref(true);
-    const searchQuery = ref('');
-    const selectedGenre = ref('');
-    const sortBy = ref('default');
+const props = defineProps({
+  languageTitle: { type: String, required: true },
+  languageDisplayName: { type: String, required: true },
+  languageDesc: { type: String, default: '' },
+  flagEmoji: { type: String, default: '' },
+});
 
-    const isLoggedIn = ref(false);
-    const userEmail = ref('');
-    const userName = ref('');
-    const userAvatar = ref('');
-    const showRegister = ref(false);
-    watchShell(showRegister, (v) => { if (v) { openLogin(); showRegister.value = false; } });
-    const showProfile = ref(false);
+const router = useRouter();
+const selectedGenre = ref('');
 
-    // Auth state comes only from Firebase (src/stores/session.js).
-    bindSessionRefs({ isLoggedIn, userEmail, userName, userAvatar });
+const { books, loading, searchQuery, sortBy, filtered, visible, loadMore } = useBookList({
+  load: () => getBooksByLanguage(props.languageTitle),
+  watchSource: () => props.languageTitle,
+  extraFilter: () => (selectedGenre.value ? (b) => matchGenre(b.genre, selectedGenre.value) : null),
+});
 
-    onMounted(async () => {
+const availableGenres = computed(() => {
+  const set = new Set();
+  for (const b of books.value) for (const g of b.genre) set.add(g);
+  return Array.from(set).sort();
+});
 
-      try {
-        books.value = await getBooksByLanguage(props.languageTitle);
-      } catch (err) {
-        console.error('Ошибка загрузки книг по языку:', err);
-      } finally {
-        loading.value = false;
-      }
-    });
+const resetFilters = () => {
+  searchQuery.value = '';
+  selectedGenre.value = '';
+};
 
-    const availableGenres = computed(() => {
-      const set = new Set();
-      books.value.forEach((b) => {
-        if (Array.isArray(b.genre)) {
-          b.genre.forEach((g) => set.add(g));
-        } else if (b.genre) {
-          set.add(b.genre);
-        }
-      });
-      return Array.from(set).sort();
-    });
-
-    const filteredBooks = computed(() => {
-      let list = books.value;
-
-      if (selectedGenre.value) {
-        list = list.filter((b) => matchGenre(b.genre, selectedGenre.value));
-      }
-
-      if (searchQuery.value.trim()) {
-        const q = searchQuery.value.toLowerCase().trim();
-        list = list.filter((b) => {
-          return (b.title || '').toLowerCase().includes(q) || (b.author || '').toLowerCase().includes(q);
-        });
-      }
-
-      if (sortBy.value === 'title') {
-        list = [...list].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ru'));
-      } else if (sortBy.value === 'year-desc') {
-        list = [...list].sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
-      } else if (sortBy.value === 'copies-desc') {
-        list = [...list].sort((a, b) => Number(b.copies || 0) - Number(a.copies || 0));
-      }
-
-      return list;
-    });
-
-    const resetFilters = () => {
-      searchQuery.value = '';
-      selectedGenre.value = '';
-    };
-
-    const handleBack = () => {
-      if (window.history.length > 1) {
-        router.back();
-      } else {
-        router.push('/');
-      }
-    };
-
-    const onRegistered = (payload) => {
-      userEmail.value = payload.email;
-      userName.value = payload.name;
-      userAvatar.value = payload.avatar || '';
-      isLoggedIn.value = true;
-      showRegister.value = false;
-      showProfile.value = true;
-      localStorage.setItem('user', JSON.stringify({ email: payload.email, name: payload.name, avatar: userAvatar.value }));
-      localStorage.setItem('isLoggedIn', 'true');
-    };
-
-    const onLoggedIn = (payload) => {
-      userEmail.value = payload.email;
-      userName.value = payload.name;
-      userAvatar.value = payload.avatar || '';
-      isLoggedIn.value = true;
-      showRegister.value = false;
-      localStorage.setItem('user', JSON.stringify({ email: payload.email, name: payload.name, avatar: userAvatar.value }));
-      localStorage.setItem('isLoggedIn', 'true');
-    };
-
-    const onProfileUpdated = (data) => {
-      if (data.name) userName.value = data.name;
-      if (data.avatar) userAvatar.value = data.avatar;
-    };
-
-    const onLoggedOut = () => {
-      isLoggedIn.value = false;
-      userEmail.value = '';
-      userName.value = '';
-      userAvatar.value = '';
-    };
-
-    return {
-      books,
-      loading,
-      searchQuery,
-      selectedGenre,
-      sortBy,
-      availableGenres,
-      filteredBooks,
-      isLoggedIn,
-      userEmail,
-      userName,
-      userAvatar,
-      showRegister,
-      showProfile,
-      resetFilters,
-      handleBack,
-      onRegistered,
-      onLoggedIn,
-      onProfileUpdated,
-      onLoggedOut,
-      t,
-    };
-  },
+const handleBack = () => {
+  if (window.history.length > 1) router.back();
+  else router.push('/');
 };
 </script>
 

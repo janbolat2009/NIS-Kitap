@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { canPerformSearch, recordSearch } from './geminiLimitService';
 import { getIdToken } from '@/stores/session';
+import { normalizeBookSearch } from '@/lib/bookSearch';
 
 // Firebase ID token for server-side identity checks in /api functions.
 async function authHeader() {
@@ -13,15 +14,30 @@ async function authHeader() {
 }
 
 let cachedBooks = null;
+let cachedVisible = null;
 let loadPromise = null;
+// Filtered lists per genre / language; dropped whenever the catalog is reloaded.
+const listCache = new Map();
 
 const API_BASE = '/api';
+
+const languageCache = new Map();
 
 /**
  * Нормализация языка к каноническому виду в базе данных: 'Қазақ', 'Русский', 'English'
  */
 export function normalizeLanguage(lang) {
   if (!lang) return '';
+  const key = String(lang);
+  let value = languageCache.get(key);
+  if (value === undefined) {
+    value = resolveLanguage(key);
+    languageCache.set(key, value);
+  }
+  return value;
+}
+
+function resolveLanguage(lang) {
   const clean = String(lang).toLowerCase().trim();
 
   // Kazakh
@@ -96,12 +112,18 @@ export {
   getGenreMeta,
 };
 
+// Records are frozen (Vue does not wrap them in reactive proxies) and carry a
+// precomputed lowercase search text, so filtering thousands of books is cheap.
 function mapBookRecord(b, idx) {
-  return {
+  const genre = Array.isArray(b.genre) ? b.genre : (b.genre ? [b.genre] : ['Другое']);
+  const title = b.title || 'Без названия';
+  const author = b.author || 'Не указан';
+  return Object.freeze({
+    _search: normalizeBookSearch([title, author, ...genre].join(' ')),
     _id: b._id || `local-${idx}`,
-    title: b.title || 'Без названия',
-    author: b.author || 'Не указан',
-    genre: Array.isArray(b.genre) ? b.genre : (b.genre ? [b.genre] : ['Другое']),
+    title,
+    author,
+    genre,
     description: b.description || '',
     year: String(b.year || ''),
     copies: Number(b.copies ?? 1),
@@ -110,50 +132,51 @@ function mapBookRecord(b, idx) {
     status: b.status || 'available',
     isbn: b.isbn || '',
     visible: b.visible !== false,
-  };
+  });
+}
+
+// The same array instance on every call, so callers can cache work per list.
+function pick(list, includeHidden) {
+  if (includeHidden) return list;
+  if (!cachedVisible || cachedVisible.source !== list) {
+    cachedVisible = { source: list, books: Object.freeze(list.filter((b) => b.visible !== false)) };
+  }
+  return cachedVisible.books;
 }
 
 /**
- * Загрузка книг: сначала проверяется бэкенд, при недоступности — статический fallback из public/data/books.json
+ * Загрузка книг (одним запросом на сессию, параллельные вызовы делят один promise):
+ * статический public/data/books.json через CDN, при недоступности — /api/books.
+ * Возвращаемые массивы и книги неизменяемы (frozen).
  */
 export async function getBooks(forceReload = false, includeHidden = false) {
   if (cachedBooks && cachedBooks.length > 0 && !forceReload) {
-    return includeHidden ? cachedBooks : cachedBooks.filter((b) => b.visible !== false);
+    return pick(cachedBooks, includeHidden);
   }
 
   if (loadPromise && !forceReload) {
-    const list = await loadPromise;
-    return includeHidden ? list : list.filter((b) => b.visible !== false);
+    return pick(await loadPromise, includeHidden);
   }
 
   loadPromise = (async () => {
-    // 1. Попытка загрузить с бэкенда
-    try {
-      const res = await axios.get(`${API_BASE}/books?all=true`, { timeout: 2500 });
-      if (Array.isArray(res.data) && res.data.length > 0) {
-        cachedBooks = res.data.map(mapBookRecord);
-        return cachedBooks;
-      }
-    } catch {
-      // Бэкенд недоступен — используем fallback
-    }
-
-    // 2. Fallback: загрузка локального JSON из public/data/books.json
-    const candidateUrls = [
+    listCache.clear();
+    // 1. The static catalog is served by the CDN (compressed, cacheable); the
+    //    /api/books function returns the very same file but is never cached.
+    const sources = [
       '/data/books.json',
       `${(import.meta.env?.BASE_URL || '/').replace(/\/+$/, '')}/data/books.json`,
-      './data/books.json',
+      `${API_BASE}/books?all=true`,
     ];
 
-    for (const url of candidateUrls) {
+    for (const url of sources) {
       try {
         const res = await axios.get(url, { timeout: 10000 });
         if (Array.isArray(res.data) && res.data.length > 0) {
-          cachedBooks = res.data.map(mapBookRecord);
+          cachedBooks = Object.freeze(res.data.map(mapBookRecord));
           return cachedBooks;
         }
       } catch {
-        // try next candidate
+        // try next source
       }
     }
 
@@ -162,8 +185,7 @@ export async function getBooks(forceReload = false, includeHidden = false) {
   })();
 
   try {
-    const list = await loadPromise;
-    return includeHidden ? list : list.filter((b) => b.visible !== false);
+    return pick(await loadPromise, includeHidden);
   } finally {
     loadPromise = null;
   }
@@ -195,7 +217,9 @@ export async function getBooksByGenre(genreName) {
   const books = await getBooks();
   if (!genreName) return books;
 
-  return books.filter((b) => matchGenre(b.genre, genreName));
+  const key = `g:${genreName}`;
+  if (!listCache.has(key)) listCache.set(key, books.filter((b) => matchGenre(b.genre, genreName)));
+  return listCache.get(key);
 }
 
 /**
@@ -205,7 +229,9 @@ export async function getBooksByLanguage(lang) {
   const books = await getBooks();
   if (!lang) return books;
 
-  return books.filter((b) => matchLanguage(b.language, lang));
+  const key = `l:${lang}`;
+  if (!listCache.has(key)) listCache.set(key, books.filter((b) => matchLanguage(b.language, lang)));
+  return listCache.get(key);
 }
 
 /**

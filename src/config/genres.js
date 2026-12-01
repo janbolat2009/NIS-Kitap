@@ -314,33 +314,49 @@ export function getGenreMeta(keyOrName) {
 /**
  * Checks if a book's genre matches a target filter
  */
-export function matchGenre(bookGenres, targetGenre) {
-  if (!targetGenre) return true;
-  const target = String(targetGenre).toLowerCase().trim();
+// The canonical group of a genre filter depends only on the filter text, so it is
+// resolved once per distinct value instead of once per book on every keystroke.
+const targetCache = new Map();
 
-  // 1. Identify canonical target group
-  let targetGroup = null;
-  for (const [group, info] of Object.entries(CANONICAL_GENRE_MAP)) {
+function resolveTarget(targetGenre) {
+  const key = String(targetGenre);
+  let resolved = targetCache.get(key);
+  if (resolved) return resolved;
+
+  const target = key.toLowerCase().trim();
+  let info = null;
+  for (const group of Object.values(CANONICAL_GENRE_MAP)) {
     if (
-      info.canonical.toLowerCase() === target ||
-      info.key.toLowerCase() === target ||
-      info.keywords.some((p) => target.includes(p) || p.includes(target))
+      group.canonical.toLowerCase() === target ||
+      group.key.toLowerCase() === target ||
+      group.keywords.some((p) => target.includes(p) || p.includes(target))
     ) {
-      targetGroup = group;
+      info = group;
       break;
     }
   }
+  resolved = {
+    target,
+    canonical: info ? info.canonical.toLowerCase() : '',
+    keywords: info ? info.keywords : null,
+    stem: target.length > 5 ? target.slice(0, 5) : target,
+  };
+  targetCache.set(key, resolved);
+  return resolved;
+}
 
+export function matchGenre(bookGenres, targetGenre) {
+  if (!targetGenre) return true;
+  const { target, canonical, keywords, stem } = resolveTarget(targetGenre);
   const list = Array.isArray(bookGenres) ? bookGenres : [bookGenres || ''];
 
   return list.some((bg) => {
     const b = String(bg).toLowerCase().trim();
     if (!b) return false;
 
-    if (targetGroup) {
-      const info = CANONICAL_GENRE_MAP[targetGroup];
-      if (info.canonical.toLowerCase() === b) return true;
-      if (info.keywords.some((p) => b.includes(p) || p.includes(b))) return true;
+    if (keywords) {
+      if (canonical === b) return true;
+      if (keywords.some((p) => b.includes(p) || p.includes(b))) return true;
     }
 
     // Direct string or substring match
@@ -348,7 +364,6 @@ export function matchGenre(bookGenres, targetGenre) {
       return true;
     }
 
-    const stem = target.length > 5 ? target.slice(0, 5) : target;
     return b.startsWith(stem) || stem.includes(b);
   });
 }

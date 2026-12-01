@@ -35,7 +35,7 @@
 
           <div class="genre-stats-pill">
             <span>{{ t('catalog.foundCount') }}</span>
-            <strong>{{ filteredBooks.length }}</strong>
+            <strong>{{ filtered.length }}</strong>
           </div>
         </div>
 
@@ -70,175 +70,36 @@
           <div v-for="n in 8" :key="n" class="skeleton-card glass-panel"></div>
         </div>
 
-        <div v-else-if="filteredBooks.length === 0" class="empty-state glass-panel">
+        <div v-else-if="filtered.length === 0" class="empty-state glass-panel">
           <h3>{{ t('catalog.emptyTitle') }}</h3>
           <p>{{ t('catalog.emptyDesc') }}</p>
           <button class="apple-btn-primary" @click="searchQuery = ''">{{ t('catalog.resetAll') }}</button>
         </div>
 
-        <div v-else class="books-grid-wrapper">
-          <div class="books-grid">
-            <BookCard 
-              v-for="book in filteredBooks" 
-              :key="book._id" 
-              :book="book" 
-            />
-          </div>
-        </div>
+        <BookGrid v-else :books="visible" :remaining="filtered.length - visible.length" @more="loadMore" />
       </div>
     </main>
-
-    <!-- Modals -->
-
 
   </div>
 </template>
 
-<script>
-import { watch as watchShell } from 'vue';
-import { openLogin } from '@/stores/ui';
-import { ref, computed, watch, onMounted } from 'vue';
-import BookCard from '@/components/BookCard.vue';
+<script setup>
+import BookGrid from '@/components/BookGrid.vue';
 import GenreIcon from '@/components/GenreIcon.vue';
 import { getBooksByGenre } from '@/services/bookService';
+import { useBookList } from '@/lib/useBookList';
 import { t } from '@/i18n';
-import { bindSessionRefs } from '@/stores/session';
 
-export default {
-  name: 'GenreBookView',
-  components: {
-    BookCard,
-    GenreIcon,
-  },
-  props: {
-    genreTitle: {
-      type: String,
-      required: true,
-    },
-    genreIcon: {
-      type: String,
-      default: '',
-    },
-    genreDesc: {
-      type: String,
-      default: '',
-    },
-  },
-  setup(props) {
-    const books = ref([]);
-    const loading = ref(true);
-    const searchQuery = ref('');
-    const sortBy = ref('default');
+const props = defineProps({
+  genreTitle: { type: String, required: true },
+  genreIcon: { type: String, default: '' },
+  genreDesc: { type: String, default: '' },
+});
 
-    const isLoggedIn = ref(false);
-    const userEmail = ref('');
-    const userName = ref('');
-    const userAvatar = ref('');
-    const showRegister = ref(false);
-    watchShell(showRegister, (v) => { if (v) { openLogin(); showRegister.value = false; } });
-    const showProfile = ref(false);
-
-    const loadBooks = async (genre) => {
-      loading.value = true;
-      try {
-        books.value = await getBooksByGenre(genre);
-      } catch (err) {
-        console.error('Ошибка загрузки книг по жанру:', err);
-      } finally {
-        loading.value = false;
-      }
-    };
-
-    // Auth state comes only from Firebase (src/stores/session.js).
-    bindSessionRefs({ isLoggedIn, userEmail, userName, userAvatar });
-
-    onMounted(async () => {
-
-      await loadBooks(props.genreTitle);
-    });
-
-    watch(
-      () => props.genreTitle,
-      (newTitle) => {
-        if (newTitle) {
-          loadBooks(newTitle);
-        }
-      }
-    );
-
-    const filteredBooks = computed(() => {
-      let list = books.value;
-      if (searchQuery.value.trim()) {
-        const q = searchQuery.value.toLowerCase().trim();
-        list = list.filter((b) => {
-          return (b.title || '').toLowerCase().includes(q) || (b.author || '').toLowerCase().includes(q);
-        });
-      }
-
-      if (sortBy.value === 'title') {
-        list = [...list].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ru'));
-      } else if (sortBy.value === 'year-desc') {
-        list = [...list].sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
-      } else if (sortBy.value === 'copies-desc') {
-        list = [...list].sort((a, b) => Number(b.copies || 0) - Number(a.copies || 0));
-      }
-
-      return list;
-    });
-
-    const onRegistered = (payload) => {
-      userEmail.value = payload.email;
-      userName.value = payload.name;
-      userAvatar.value = payload.avatar || '';
-      isLoggedIn.value = true;
-      showRegister.value = false;
-      showProfile.value = true;
-      localStorage.setItem('user', JSON.stringify({ email: payload.email, name: payload.name, avatar: userAvatar.value }));
-      localStorage.setItem('isLoggedIn', 'true');
-    };
-
-    const onLoggedIn = (payload) => {
-      userEmail.value = payload.email;
-      userName.value = payload.name;
-      userAvatar.value = payload.avatar || '';
-      isLoggedIn.value = true;
-      showRegister.value = false;
-      localStorage.setItem('user', JSON.stringify({ email: payload.email, name: payload.name, avatar: userAvatar.value }));
-      localStorage.setItem('isLoggedIn', 'true');
-    };
-
-    const onProfileUpdated = (data) => {
-      if (data.name) userName.value = data.name;
-      if (data.avatar) userAvatar.value = data.avatar;
-    };
-
-    const onLoggedOut = () => {
-      isLoggedIn.value = false;
-      userEmail.value = '';
-      userName.value = '';
-      userAvatar.value = '';
-    };
-
-    return {
-      books,
-      loading,
-      searchQuery,
-      sortBy,
-      filteredBooks,
-      isLoggedIn,
-      userEmail,
-      userName,
-      userAvatar,
-      showRegister,
-      showProfile,
-      onRegistered,
-      onLoggedIn,
-      onProfileUpdated,
-      onLoggedOut,
-      t,
-    };
-  },
-};
+const { loading, searchQuery, sortBy, filtered, visible, loadMore } = useBookList({
+  load: () => getBooksByGenre(props.genreTitle),
+  watchSource: () => props.genreTitle,
+});
 </script>
 
 <style scoped>
