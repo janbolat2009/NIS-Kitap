@@ -47,6 +47,11 @@
   --cover-3: #2f6b52;
   --cover-4: #6b4c8a;
   --cover-5: #80551a;
+  /* Chart series, fixed order (validated for colour-blind separation on --surface). */
+  --series-1: #1f5fb4;
+  --series-2: #c46a12;
+  --series-3: #7b4fb8;
+  --series-4: #178a58;
 }
 
 :root[data-theme='dark'] {
@@ -92,6 +97,10 @@
   --cover-3: #377a5e;
   --cover-4: #775a98;
   --cover-5: #875b21;
+  --series-1: #4a86d8;
+  --series-2: #c8781f;
+  --series-3: #9068d0;
+  --series-4: #25996a;
 }
 
 :root {

@@ -27,6 +27,7 @@ const ALL = [
   { to: '/admin/students', label: 'Ученики', any: ['students.view'] },
   { to: '/admin/rewards', label: 'Поощрения', any: ['rewards.manage', 'rewards.issue', 'rewards.approve'] },
   { to: '/admin/classes', label: 'Классы и шаңыраки', any: ['classes.manage', 'students.view'] },
+  { to: '/admin/birge', label: 'NIS-пен бірге оқиық', any: ['birge.view', 'birge.manage', 'loans.manage'] },
   { to: '/admin/reports', label: 'Отчёты', any: ['reports.view', 'audit.view'] },
   { to: '/admin/settings', label: 'Настройки', any: ['settings.manage', 'roles.manage'] },
 ];

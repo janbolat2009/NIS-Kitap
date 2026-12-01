@@ -15,6 +15,9 @@ import { assertNotSelf } from '../auth.js';
 import { rateLimit } from '../rateLimit.js';
 import { getSchool, localDateTime } from '../settings.js';
 import { catalogBook } from '../catalog.js';
+// «NIS-пен бірге оқиық»: a program book handed over or returned on the desk also
+// updates the student's project record (after the stock transaction, best effort).
+import { syncBirgeLoan } from './birge.js';
 import {
   availability, applyDelta, normalizeStatus, canTransition, isHoldExpired, addHours, reservationCode, isValidPickup, HOLDING, OPEN,
 } from '../../../src/lib/loans.js';
@@ -268,6 +271,7 @@ export async function issue(actor, reservationId, body) {
     } catch {
       // not critical
     }
+    await syncBirgeLoan(res, 'issue', actor);
     return res;
   });
 }
@@ -278,6 +282,9 @@ export async function returnBook(actor, reservationId, body = {}) {
     note: str(body.note, { max: 300, field: 'note' }),
     extraReads: lockRead,
     patch: () => ({ returnedAt: new Date().toISOString(), returnedBy: actor.uid }),
+  }).then(async (res) => {
+    await syncBirgeLoan(res, 'return', actor);
+    return res;
   });
 }
 
@@ -332,6 +339,9 @@ export async function directIssue(actor, body) {
     writeInventory(tx, inv, next, { action: 'issue', delta: { issued: 1 }, reservationId: resRef.id, actor, reason: 'walk-in' });
     audit(tx, actor, 'reservation_direct_issue', 'reservations', resRef.id, null, { bookId, uid });
     return { id: resRef.id, ...data, availability: availability(next) };
+  }).then(async (res) => {
+    await syncBirgeLoan(res, 'issue', actor);
+    return res;
   });
 }
 

@@ -18,6 +18,9 @@ import {
   createReservation, cancelMine, cancelByStaff, prepare, issue, returnBook, directIssue, expireAll, listReservations, adjustFund, inventoryLog,
 } from '../_lib/domain/loans.js';
 import { notifyReservation, mailStatus, mailConfig, sendMyVerificationEmail } from '../_lib/domain/mail.js';
+import {
+  publicProgram, myProgram, setMyStatus, staffData, staffLoan, fixRecord, saveBook, importOfficial, saveProject, birgeAudit,
+} from '../_lib/domain/birge.js';
 import { upsertMyReview, deleteMyReview, listReviews, moderateReview } from '../_lib/domain/reviews.js';
 import { saveCatalogItem, claimReward, awardReward, decideIssue, listIssues } from '../_lib/domain/rewards.js';
 import {
@@ -44,6 +47,18 @@ const ROUTES = [
   // ---------- reservations ----------
   ['POST', 'reservations', 'verified', ({ actor, body }) => createReservation(actor, body)],
   ['POST', 'reservations/:id/cancel', 'verified', ({ actor, params }) => cancelMine(actor, params.id)],
+
+  // ---------- «NIS-пен бірге оқиық» ----------
+  ['GET', 'birge/program', 'public', () => publicProgram()],
+  ['GET', 'birge/me', 'user', ({ actor }) => myProgram(actor)],
+  ['POST', 'birge/status', 'verified', ({ actor, body }) => setMyStatus(actor, body)],
+  ['GET', 'admin/birge/data', 'birge.view', () => staffData()],
+  ['GET', 'admin/birge/audit', ['birge.view', 'birge.manage'], () => birgeAudit()],
+  ['POST', 'admin/birge/loan', 'loans.manage', ({ actor, body }) => staffLoan(actor, body)],
+  ['POST', 'admin/birge/records/:id/fix', 'birge.manage', ({ actor, params, body }) => fixRecord(actor, params.id, body)],
+  ['POST', 'admin/birge/books', 'birge.manage', ({ actor, body }) => saveBook(actor, body)],
+  ['POST', 'admin/birge/import-official', 'birge.manage', ({ actor, body }) => importOfficial(actor, body)],
+  ['POST', 'admin/birge/project', 'birge.manage', ({ actor, body }) => saveProject(actor, body)],
 
   // ---------- reviews & rewards ----------
   ['POST', 'reviews', 'verified', ({ actor, body }) => upsertMyReview(actor, body)],

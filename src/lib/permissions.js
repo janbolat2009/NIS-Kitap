@@ -38,6 +38,10 @@ export const PERMISSIONS = {
   'points.view_all': ['librarian', 'deputy', 'director', 'tech_admin'],
   'reports.view': ['librarian', 'deputy', 'director'],
   'audit.view': ['deputy', 'director', 'tech_admin'],
+  // «NIS-пен бірге оқиық»: statistics with names (staff only) and the program itself.
+  // Handing over and taking back a book uses 'loans.manage'.
+  'birge.view': ['librarian', 'deputy', 'director', 'tech_admin'],
+  'birge.manage': ['librarian', 'tech_admin'],
   // configuration
   'students.class_change': ['tech_admin'],
   'classes.manage': ['tech_admin'],
@@ -60,6 +64,8 @@ export const PERMISSION_LABELS = {
   'points.view_all': 'Журнал очков всех учеников',
   'reports.view': 'Статистика и отчёты',
   'audit.view': 'Журнал действий сотрудников',
+  'birge.view': '«NIS-пен бірге оқиық»: статистика и экспорт',
+  'birge.manage': '«NIS-пен бірге оқиық»: программа, описание проекта, исправление записей',
   'students.class_change': 'Перевод ученика в другой класс',
   'classes.manage': 'Соответствие «учебный год → класс → шаңырак»',
   'settings.manage': 'Правила начисления очков и настройки школы',

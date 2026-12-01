@@ -48,6 +48,16 @@
       </div>
     </section>
 
+    <section v-else-if="tab === 'birge'" class="panel rise-in">
+      <p v-if="birgeError" class="notice notice-danger">{{ birgeError }}</p>
+      <div v-else-if="!birge" class="skeleton birge-sk" />
+      <template v-else>
+        <p v-if="!birge.eligibility.eligible" class="notice notice-info">{{ t(`birge.notEligible.${birge.eligibility.reason}`) }}</p>
+        <BirgeProgress v-if="birge.eligibility.eligible || birge.records.length" :records="birge.records" :summary="birge.summary" show-link />
+        <router-link v-else to="/nis-birge-oqiyq" class="btn btn-secondary">{{ t('birge.progress.openPage') }}</router-link>
+      </template>
+    </section>
+
     <section v-else-if="tab === 'loans'" class="panel rise-in">
       <LoanList :items="loans" show-all @cancel="cancel" />
     </section>
@@ -120,7 +130,6 @@
 import { computed, onBeforeUnmount, ref, watch, defineComponent, h } from 'vue';
 import { useRouter, RouterLink } from 'vue-router';
 import LoanCard from '@/components/LoanCard.vue';
-import { auth } from '@/firebase';
 import { t, currentLocale } from '@/i18n';
 import { session, refreshMe, logout } from '@/stores/session';
 import { toast } from '@/stores/ui';
@@ -132,10 +141,25 @@ import {
   watchMyReservations, watchMyProgress, cancelReservation, getMyPoints, listMyRewardIssues, listRewardCatalog, claimReward,
 } from '@/services/library';
 import ClassOnboarding from '@/components/ClassOnboarding.vue';
+import BirgeProgress from '@/components/birge/BirgeProgress.vue';
+import { loadMine as loadBirgeMine } from '@/services/birge';
 
 const router = useRouter();
-const tabs = ['overview', 'reading', 'loans', 'points', 'rewards', 'settings'];
+const tabs = computed(() => (session.role === 'student'
+  ? ['overview', 'reading', 'birge', 'loans', 'points', 'rewards', 'settings']
+  : ['overview', 'reading', 'loans', 'points', 'rewards', 'settings']));
 const tab = ref('overview');
+// «NIS-пен бірге оқиық»: loaded when the tab is opened.
+const birge = ref(null);
+const birgeError = ref('');
+watch(tab, async (v) => {
+  if (v !== 'birge' || birge.value) return;
+  try {
+    birge.value = await loadBirgeMine();
+  } catch (err) {
+    birgeError.value = `${t('birge.progress.loadError')} ${errorMessage(err, currentLocale.value)}`;
+  }
+});
 const loans = ref([]);
 const progress = ref(new Map());
 const points = ref({ summary: null, ledger: [] });
@@ -243,6 +267,7 @@ onBeforeUnmount(() => stops.forEach((s) => s()));
 .who { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--text-2); }
 .verify { justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 .tabs { margin-bottom: 24px; }
+.birge-sk { height: 220px; border-radius: var(--r-lg); }
 .panel { display: flex; flex-direction: column; gap: 20px; }
 .group + .group { margin-top: 8px; }
 .reversed .row-title { text-decoration: line-through; color: var(--text-3); }

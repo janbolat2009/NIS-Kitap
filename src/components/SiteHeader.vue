@@ -65,6 +65,7 @@ const links = [
   { to: '/', label: 'nav.home' },
   { to: '/catalog', label: 'nav.catalog' },
   { to: '/100-kitap', label: 'nav.hundred' },
+  { to: '/nis-birge-oqiyq', label: 'nav.birge' },
   { to: '/leaderboard', label: 'nav.leaderboard' },
   { to: '/about-us', label: 'nav.about' },
 ];
@@ -92,7 +93,7 @@ function onFocusOut(event) {
 }
 function disableMenu(element) { element.inert = true; }
 
-const desktopMenu = window.matchMedia('(min-width: 1121px)');
+const desktopMenu = window.matchMedia('(min-width: 1261px)');
 const onMenuResize = (event) => { if (event.matches) open.value = false; };
 onMounted(() => {
   onScroll();
@@ -126,7 +127,8 @@ watch(() => route.fullPath, () => { open.value = false; });
 .nav-desktop { display: flex; gap: 2px; margin-left: 8px; }
 .nav-link {
   position: relative;
-  padding: 8px 12px;
+  padding: 8px 9px;
+  white-space: nowrap;
   border-radius: var(--r-sm);
   color: var(--text-2);
   text-decoration: none;
@@ -137,7 +139,7 @@ watch(() => route.fullPath, () => { open.value = false; });
 .nav-link::after {
   content: '';
   position: absolute;
-  inset: auto 12px 3px;
+  inset: auto 9px 3px;
   border-bottom: 2px solid currentColor;
   transform: scaleX(0);
   transform-origin: left;
@@ -162,6 +164,9 @@ watch(() => route.fullPath, () => { open.value = false; });
 .account:hover { background: var(--surface-2); }
 .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 700; }
 .account-label { font-size: var(--fs-sm); font-weight: 600; }
+/* Staff have one more button: the avatar alone (with its title) keeps the row on one line. */
+.staff-link + .account .account-label { display: none; }
+.staff-link + .account { padding: 2px; }
 
 .burger { display: none; }
 .burger-lines { position: relative; width: 18px; height: 12px; display: block; }
@@ -253,7 +258,8 @@ watch(() => route.fullPath, () => { open.value = false; });
 @media (prefers-reduced-motion: reduce) {
   .menu-enter-from .mobile-panel, .menu-leave-to .mobile-panel { transform: none; }
 }
-@media (max-width: 1120px) {
+/* Six sections fit on one line from 1261px; below that the menu button is used. */
+@media (max-width: 1260px) {
   .nav-desktop, .lang, .staff-link, .account-label { display: none; }
   .burger { display: inline-grid; min-height: 44px; min-width: 44px; }
   .account { padding: 2px; border: none; }

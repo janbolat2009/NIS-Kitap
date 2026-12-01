@@ -1,7 +1,10 @@
 // CSV export helpers (UTF-8 with BOM so Excel opens Kazakh/Russian text correctly).
 export function toCsv(rows, columns) {
   const esc = (value) => {
-    const s = value === null || value === undefined ? '' : String(value);
+    let s = value === null || value === undefined ? '' : String(value);
+    // Text that starts like a formula (=, +, -, @) is run by Excel; prefix it so it
+    // stays text. Plain numbers (also negative) are left as they are.
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
     return /[",;\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = columns.map((c) => esc(c.label)).join(',');

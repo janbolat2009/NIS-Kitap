@@ -187,7 +187,17 @@ __PERMISSION_FUNCTIONS__
       allow write: if false;
     }
 
-    // Everything else (rate_limits, reservation_locks, migration_*) is server-only.
+    // ---------- «NIS-пен бірге оқиық» ----------
+    // birge_books, birge_settings, birge_records, birge_participants: read and
+    // written only by the server (api/v2: birge/*, admin/birge/*), which checks
+    // the role, grades 7–9 and the Kazakh language itself. Browsers get the
+    // program and anonymous counts from the public API, never the records, so
+    // names and individual statistics are not readable from the client.
+    match /birge_records/{id} {
+      allow read, write: if false;
+    }
+
+    // Everything else (rate_limits, reservation_locks, migration_*, birge_*) is server-only.
     match /{document=**} {
       allow read, write: if false;
     }
