@@ -49,7 +49,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, updateProfile,
-  sendEmailVerification, sendPasswordResetEmail,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 import { auth, googleProvider } from '@/firebase';
 import { t } from '@/i18n';
@@ -99,7 +99,7 @@ async function submit() {
     if (mode.value === 'login') {
       const cred = await signInWithEmailAndPassword(auth, email.value, password.value);
       if (!cred.user.emailVerified) {
-        try { await sendEmailVerification(cred.user); } catch { /* sent recently */ }
+        try { await post('me/verification-email'); } catch { /* sent recently */ }
       }
       close();
       return;
@@ -109,7 +109,7 @@ async function submit() {
     if (!person.firstName) { error.value = `${t('onboarding.firstName')}?`; return; }
     const cred = await createUserWithEmailAndPassword(auth, email.value, password.value);
     await updateProfile(cred.user, { displayName: [person.firstName, person.lastName].filter(Boolean).join(' ') });
-    try { await sendEmailVerification(cred.user); } catch { /* optional */ }
+    try { await post('me/verification-email'); } catch { /* optional, the Cabinet has a resend button */ }
     if (person.className) {
       // The server checks the class against the school list and sets the shanyrak itself.
       try {

@@ -9,7 +9,7 @@
 // time window, place and the deadline to cancel / the end of the hold.
 // No class, e-mail of other people or any other personal data.
 import nodemailer from 'nodemailer';
-import { db } from '../admin.js';
+import { db, adminAuth } from '../admin.js';
 import { fail, id as idParam } from '../http.js';
 import { audit } from '../audit.js';
 import { assertNotSelf } from '../auth.js';
@@ -256,4 +256,88 @@ export async function notifyReservation(actor, reservationId, { send } = {}) {
   audit(batch, actor, `pickup_email_${result.status}`, 'reservations', ref.id, null, { attempt: notification.attempts, error: result.error || '' });
   await batch.commit();
   return { id: ref.id, notification };
+}
+
+// ---------- e-mail verification ----------
+// Firebase's own verification letter comes from a firebaseapp.com address and is
+// often held by school mail filters. Here the link is created by Firebase Admin and
+// the letter is sent by this server through the same SMTP account as the pickup mail.
+const VERIFY_TEXT = {
+  ru: {
+    subject: 'Подтвердите почту для NIS Kitap',
+    hello: 'Здравствуйте!',
+    body: 'Чтобы активировать аккаунт школьной библиотеки NIS Kitap, подтвердите адрес электронной почты.',
+    button: 'Подтвердить почту',
+    ignore: 'Если вы не регистрировались в NIS Kitap, просто проигнорируйте это письмо.',
+  },
+  kz: {
+    subject: 'NIS Kitap үшін поштаңызды растаңыз',
+    hello: 'Сәлеметсіз бе!',
+    body: 'NIS Kitap мектеп кітапханасының аккаунтын белсендіру үшін электрондық поштаңызды растаңыз.',
+    button: 'Поштаны растау',
+    ignore: 'Егер NIS Kitap-та тіркелмеген болсаңыз, бұл хатты елемеңіз.',
+  },
+  en: {
+    subject: 'Confirm your e-mail for NIS Kitap',
+    hello: 'Hello!',
+    body: 'To activate your NIS Kitap school library account, please confirm your e-mail address.',
+    button: 'Confirm e-mail',
+    ignore: 'If you did not sign up for NIS Kitap, you can ignore this message.',
+  },
+};
+const VERIFY_COOLDOWN_MS = 60 * 1000;
+
+export function renderVerificationEmail(locale, link) {
+  const lang = VERIFY_TEXT[locale] ? locale : 'ru';
+  const T = VERIFY_TEXT[lang];
+  const text = [T.hello, '', T.body, '', `${T.button}: ${link}`, '', T.ignore, '', '—', TEXT[lang].footer].join('\n');
+  const html = `<!doctype html><html lang="${lang === 'kz' ? 'kk' : lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(T.subject)}</title></head>
+<body style="margin:0;background:#f4f1ea;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1d2433">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ea;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;border:1px solid #e4ddd0">
+<tr><td style="padding:28px 28px 8px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#7a6a4f">NIS Kitap</td></tr>
+<tr><td style="padding:0 28px 8px;font-size:20px;font-weight:700">${esc(T.hello)}</td></tr>
+<tr><td style="padding:0 28px 20px;font-size:16px;line-height:1.6">${esc(T.body)}</td></tr>
+<tr><td style="padding:0 28px 20px"><a href="${esc(link)}" style="display:inline-block;background:#1f3a5f;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;font-size:15px">${esc(T.button)}</a></td></tr>
+<tr><td style="padding:0 28px 20px;font-size:14px;line-height:1.6;color:#5b5446">${esc(T.ignore)}</td></tr>
+<tr><td style="padding:16px 28px 24px;border-top:1px solid #efe8dc;font-size:12px;line-height:1.5;color:#8a8170">${esc(TEXT[lang].footer)}</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject: T.subject, text, html };
+}
+
+/**
+ * Sends a verification letter to the signed-in user's own address (the address in
+ * the token, never one from the request). Returns { status: 'sent' | 'already_verified' }.
+ */
+export async function sendMyVerificationEmail(actor) {
+  if (!actor.email) fail(400, 'no_email');
+  const user = await adminAuth().getUser(actor.uid);
+  if (user.emailVerified) return { status: 'already_verified' };
+  const cfg = mailConfig();
+  if (!cfg.configured) fail(503, 'mail_not_configured', { problems: cfg.problems });
+
+  const cooldownRef = coll('verification_mail').doc(actor.uid);
+  const last = await cooldownRef.get();
+  const lastAt = last.exists ? new Date(last.data().sentAt || 0).getTime() : 0;
+  if (Date.now() - lastAt < VERIFY_COOLDOWN_MS) fail(429, 'too_soon');
+
+  const siteUrl = (process.env.SITE_URL || 'https://www.niskitap.site').replace(/\/$/, '');
+  const link = await adminAuth().generateEmailVerificationLink(actor.email, { url: `${siteUrl}/profile` });
+  const profile = await coll('profiles').doc(actor.uid).get();
+  const locale = ['ru', 'kz', 'en'].includes(profile.data()?.locale) ? profile.data().locale : 'ru';
+  const message = renderVerificationEmail(locale, link);
+  try {
+    await transporter(cfg).sendMail({
+      from: cfg.from,
+      to: actor.email,
+      replyTo: cfg.replyTo || undefined,
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
+    });
+  } catch (err) {
+    fail(502, 'mail_failed', { reason: String(err.code || err.responseCode || 'send_failed').slice(0, 60) });
+  }
+  await cooldownRef.set({ sentAt: new Date().toISOString(), to: maskEmail(actor.email) });
+  return { status: 'sent' };
 }

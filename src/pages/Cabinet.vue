@@ -120,7 +120,6 @@
 import { computed, onBeforeUnmount, ref, watch, defineComponent, h } from 'vue';
 import { useRouter, RouterLink } from 'vue-router';
 import LoanCard from '@/components/LoanCard.vue';
-import { sendEmailVerification } from 'firebase/auth';
 import { auth } from '@/firebase';
 import { t, currentLocale } from '@/i18n';
 import { session, refreshMe, logout } from '@/stores/session';
@@ -213,10 +212,10 @@ async function savePrivacy() {
 
 async function resendVerify() {
   try {
-    await sendEmailVerification(auth.currentUser);
+    await post('me/verification-email');
     toast(t('authx.verifySent'));
-  } catch {
-    toast(errorMessage({ code: 'rate_limited' }, currentLocale.value), { type: 'error' });
+  } catch (err) {
+    toast(errorMessage(err, currentLocale.value), { type: 'error' });
   }
 }
 

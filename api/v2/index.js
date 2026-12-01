@@ -33,6 +33,7 @@ const ROUTES = [
   ['GET', 'me', 'user', ({ actor }) => getMe(actor)],
   ['POST', 'me/class', 'user', ({ actor, body }) => setMyClass(actor, body)],
   ['POST', 'me/locale', 'user', ({ actor, body }) => setLocale(actor, body)],
+  ['POST', 'me/verification-email', 'user', ({ actor }) => sendMyVerificationEmail(actor)],
   ['POST', 'me/privacy', 'verified', ({ actor, body }) => setPrivacy(actor, body)],
 
   // ---------- reading ----------
