@@ -197,7 +197,7 @@ export const translations = {
       teamRoles: {
         librarian: 'Библиотекарь',
         director: 'Директор школы',
-        deputy: 'Заместитель директора по учебной работе',
+        academicHead: 'Заведующий учебной частью',
       },
     },
     // Catalog
@@ -521,7 +521,7 @@ export const translations = {
       teamRoles: {
         librarian: 'Кітапханашы',
         director: 'Мектеп директоры',
-        deputy: 'Директордың оқу ісі жөніндегі орынбасары',
+        academicHead: 'Оқу ісінің меңгерушісі',
       },
     },
     catalog: {
@@ -837,7 +837,7 @@ export const translations = {
       teamRoles: {
         librarian: 'Librarian',
         director: 'School principal',
-        deputy: 'Deputy principal for academic affairs',
+        academicHead: 'Head of Academic Affairs',
       },
     },
     catalog: {

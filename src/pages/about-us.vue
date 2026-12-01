@@ -71,7 +71,7 @@ const values = ['valAi', 'valBooking', 'valTrilingual', 'valApple'];
 const team = [
   { name: 'Мулдашева Венера Кадырбаевна', role: 'librarian' },
   { name: 'Бекболатов Жаңбыржан Сәрсенұлы', role: 'director' },
-  { name: 'Нурышева Ардак Каироллиновна', role: 'deputy' },
+  { name: 'Нурышева Ардак Каироллиновна', role: 'academicHead' },
 ];
 const stats = ref(null);
 const numberFormat = computed(() => new Intl.NumberFormat(currentLocale.value === 'kz' ? 'kk-KZ' : currentLocale.value));
