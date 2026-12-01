@@ -40,6 +40,19 @@
       <LanguageLinks />
     </section>
 
+    <section class="about-section" aria-labelledby="team-title">
+      <h2 id="team-title" class="section-title">{{ t('aboutPage.teamTitle') }}</h2>
+      <ul class="team-list">
+        <li v-for="member in team" :key="member.name" class="team-member card">
+          <span class="team-initial" aria-hidden="true">{{ member.name.slice(0, 1) }}</span>
+          <div>
+            <h3>{{ member.name }}</h3>
+            <p>{{ t(`aboutPage.teamRoles.${member.role}`) }}</p>
+          </div>
+        </li>
+      </ul>
+    </section>
+
     <dl v-if="stats" class="about-stats">
       <div><dt>{{ t('home.statBooks') }}</dt><dd class="tabular">{{ format(stats.books) }}</dd></div>
       <div><dt>{{ t('aboutTeaser.statGenres') }}</dt><dd class="tabular">{{ format(stats.genres) }}</dd></div>
@@ -55,6 +68,11 @@ import { t, currentLocale } from '@/i18n';
 import { getBooks, getUniqueGenres } from '@/services/bookService';
 
 const values = ['valAi', 'valBooking', 'valTrilingual', 'valApple'];
+const team = [
+  { name: 'Мулдашева Венера Кадырбаевна', role: 'librarian' },
+  { name: 'Бекболатов Жаңбыржан Сәрсенұлы', role: 'director' },
+  { name: 'Нурышева Ардак Каироллиновна', role: 'deputy' },
+];
 const stats = ref(null);
 const numberFormat = computed(() => new Intl.NumberFormat(currentLocale.value === 'kz' ? 'kk-KZ' : currentLocale.value));
 const format = (number) => numberFormat.value.format(number);
@@ -131,6 +149,11 @@ onMounted(async () => {
   }
 }
 .about-section, .about-stats { margin-top: var(--section-gap); }
+.team-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; list-style: none; margin: 0; padding: 0; }
+.team-member { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px; }
+.team-initial { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 750; }
+.team-member h3 { margin: 0; font-size: var(--fs-md); line-height: 1.35; overflow-wrap: anywhere; }
+.team-member p { margin: 5px 0 0; color: var(--text-2); font-size: var(--fs-sm); }
 .why { padding-top: clamp(5px, 1.8vw, 21px); }
 .value-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 26px; list-style: none; margin: 0; padding: 0; }
 .value-list li { border-top: 1px solid var(--line-strong); padding: 13px 0 8px; }
@@ -142,6 +165,7 @@ onMounted(async () => {
 .about-stats dd { margin: 0; font-weight: 750; }
 @media (max-width: 780px) {
   .about-overview { grid-template-columns: minmax(0, 1fr); }
+  .team-list { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) { .value-list { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -65,7 +65,6 @@ export const v5 = {
       finishedBooks: 'прочтений',
       readingNow: 'читают сейчас',
       byGrade: 'Прочтения по параллелям',
-      team: 'Біздің команда',
       sources: 'Источник программы',
       progress: {
         title: 'Моё чтение в проекте',
@@ -148,7 +147,6 @@ export const v5 = {
       finishedBooks: 'оқылған кітап',
       readingNow: 'қазір оқып жүр',
       byGrade: 'Параллельдер бойынша оқылғаны',
-      team: 'Біздің команда',
       sources: 'Бағдарлама дереккөзі',
       progress: {
         title: 'Жобадағы оқуым',
@@ -231,7 +229,6 @@ export const v5 = {
       finishedBooks: 'books read',
       readingNow: 'reading now',
       byGrade: 'Books read by grade',
-      team: 'Біздің команда · Our team',
       sources: 'Program source',
       progress: {
         title: 'My reading in the project',

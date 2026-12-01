@@ -193,6 +193,12 @@ export const translations = {
       valTrilingualDesc: 'Открой «100 кітап» или выбери книги на казахском, русском и английском.',
       valAppleTitle: 'Читай вместе с шаңыраком',
       valAppleDesc: 'Отмечай прочитанное в «100 кітап». После проверки библиотекарем шаңырак получит очки.',
+      teamTitle: 'Команда NIS Kitap',
+      teamRoles: {
+        librarian: 'Библиотекарь',
+        director: 'Директор школы',
+        deputy: 'Заместитель директора по учебной работе',
+      },
     },
     // Catalog
     catalog: {
@@ -511,6 +517,12 @@ export const translations = {
       valTrilingualDesc: '«100 кітап» тізімін аш немесе қазақ, орыс және ағылшын тілдеріндегі кітаптарды таңда.',
       valAppleTitle: 'Шаңырағыңмен бірге оқы',
       valAppleDesc: 'Оқығаныңды «100 кітап» тізімінде белгіле. Кітапханашы растаған соң шаңырағыңа ұпай қосылады.',
+      teamTitle: 'NIS Kitap командасы',
+      teamRoles: {
+        librarian: 'Кітапханашы',
+        director: 'Мектеп директоры',
+        deputy: 'Директордың оқу ісі жөніндегі орынбасары',
+      },
     },
     catalog: {
       crumbCatalog: 'Каталог',
@@ -821,6 +833,12 @@ export const translations = {
       valTrilingualDesc: 'Explore «100 kitap» or browse books in Kazakh, Russian and English.',
       valAppleTitle: 'Read with your shanyrak',
       valAppleDesc: 'Mark books as read in «100 kitap». Once the librarian confirms them, your shanyrak earns points.',
+      teamTitle: 'NIS Kitap team',
+      teamRoles: {
+        librarian: 'Librarian',
+        director: 'School principal',
+        deputy: 'Deputy principal for academic affairs',
+      },
     },
     catalog: {
       crumbCatalog: 'Catalog',

@@ -203,20 +203,10 @@
       </div>
     </section>
 
-    <!-- Team and sources -->
-    <section class="team" aria-labelledby="team-title">
-      <h2 id="team-title" class="section-title">{{ t('birge.team') }}</h2>
-      <ul class="people">
-        <li v-for="m in project?.team || []" :key="m.name" class="person card">
-          <span class="initial" aria-hidden="true">{{ m.name.slice(0, 1) }}</span>
-          <span><b>{{ m.name }}</b><span v-if="m.role" class="muted"> · {{ m.role }}</span></span>
-        </li>
-      </ul>
-      <p v-if="sources.length" class="sources muted small">
-        {{ t('birge.sources') }}:
-        <a :href="sources[0].url" target="_blank" rel="noopener noreferrer">{{ sources[0].label }}</a>
-      </p>
-    </section>
+    <p v-if="sources.length" class="sources muted small">
+      {{ t('birge.sources') }}:
+      <a :href="sources[0].url" target="_blank" rel="noopener noreferrer">{{ sources[0].label }}</a>
+    </p>
   </div>
 </template>
 
@@ -429,10 +419,7 @@ watch(() => [session.uid, session.ready], loadMyData, { immediate: true });
 .stats-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: center; margin-top: 16px; }
 .stat-sk { height: 84px; border-radius: var(--r-md); }
 
-.people { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; }
-.person { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
-.initial { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent-text); font-weight: 750; }
-.sources { margin-top: 16px; }
+.sources { margin: 0; }
 .small { font-size: var(--fs-xs); }
 
 @media (max-width: 860px) {

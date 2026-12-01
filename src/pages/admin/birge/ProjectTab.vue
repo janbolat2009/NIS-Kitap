@@ -18,19 +18,6 @@
       </label>
     </section>
 
-    <section class="card block">
-      <h3 class="block-title">Біздің команда</h3>
-      <p class="muted small">Только имя и роль, без фотографий и персональных данных.</p>
-      <ul class="team">
-        <li v-for="(m, i) in form.team" :key="i" class="member">
-          <label class="field"><span class="label">Имя</span><input v-model="m.name" class="input" maxlength="60" required /></label>
-          <label class="field"><span class="label">Роль</span><input v-model="m.role" class="input" maxlength="80" /></label>
-          <button type="button" class="btn btn-ghost btn-sm" :aria-label="`Убрать ${m.name}`" @click="form.team.splice(i, 1)">Убрать</button>
-        </li>
-      </ul>
-      <button type="button" class="btn btn-secondary btn-sm add" :disabled="form.team.length >= 12" @click="form.team.push({ name: '', role: '' })">Добавить участника</button>
-    </section>
-
     <div class="actions">
       <span v-if="data.project?.updatedAt" class="muted small">Последнее изменение: {{ fmt(data.project.updatedAt) }}</span>
       <button type="submit" class="btn btn-primary" :disabled="busy">Сохранить</button>
@@ -56,7 +43,6 @@ const form = reactive({
   description: { kz: '', ru: '', en: '', ...(p.description || {}) },
   goals: lines(p.goals),
   rules: lines(p.rules),
-  team: (p.team || []).map((m) => ({ name: m.name, role: m.role || '' })),
 });
 const toList = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
 const fmt = (iso) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -68,7 +54,6 @@ async function save() {
       description: form.description,
       goals: Object.fromEntries(LOCALES.map((l) => [l.key, toList(form.goals[l.key])])),
       rules: Object.fromEntries(LOCALES.map((l) => [l.key, toList(form.rules[l.key])])),
-      team: form.team.filter((m) => m.name.trim()),
     });
     toast('Сохранено');
     emit('changed');
@@ -85,12 +70,7 @@ async function save() {
 .small { font-size: var(--fs-xs); }
 .lang-tabs { margin: 0; }
 .block { padding: 18px; display: grid; gap: 12px; }
-.block-title { font-size: 1.05rem; margin: 0; }
 .block p { margin: 0; }
 .field { display: grid; gap: 6px; min-width: 0; }
-.team { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.member { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
-.add { justify-self: start; }
 .actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; }
-@media (max-width: 560px) { .member { grid-template-columns: 1fr; } }
 </style>
