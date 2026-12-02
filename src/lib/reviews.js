@@ -21,6 +21,14 @@ const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 const PHONE = /(\+?\d[\s()-]*){10,}/;
 const REPEAT = /(.)\1{9,}/;
 
+export function contactDetailErrors(text) {
+  const errors = [];
+  if (EMAIL.test(text)) errors.push('contains_email');
+  else if (LINK.test(text)) errors.push('contains_link');
+  if (PHONE.test(text)) errors.push('contains_phone');
+  return errors;
+}
+
 /**
  * @returns {{ ok: boolean, errors: string[], value: { rating: number, text: string } }}
  */
@@ -31,9 +39,7 @@ export function validateReview({ rating, text } = {}) {
   if (!Number.isInteger(r) || r < 1 || r > 5) errors.push('bad_rating');
   if (clean.length < REVIEW_LIMITS.minLength) errors.push('too_short');
   if (clean.length > REVIEW_LIMITS.maxLength) errors.push('too_long');
-  if (EMAIL.test(clean)) errors.push('contains_email');
-  else if (LINK.test(clean)) errors.push('contains_link');
-  if (PHONE.test(clean)) errors.push('contains_phone');
+  errors.push(...contactDetailErrors(clean));
   if (REPEAT.test(clean)) errors.push('spam');
   const letters = clean.replace(/[^\p{L}]/gu, '');
   if (letters.length >= 20 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) errors.push('all_caps');

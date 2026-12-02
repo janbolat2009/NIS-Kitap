@@ -2,8 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import { verifyFirebaseToken, bearerToken } from '../_lib/firebaseAuth.js';
 import { adminConfigured } from '../_lib/admin.js';
+import { requireVerified } from '../_lib/auth.js';
 import { rateLimit } from '../_lib/rateLimit.js';
 import { setCommonHeaders } from '../_lib/http.js';
+import { eligibleEmail } from '../../src/lib/roles.js';
 
 // Stopwords in Kazakh, Russian, and English that distort book search relevance
 const STOP_WORDS = new Set([
@@ -239,10 +241,15 @@ export default async function handler(req, res) {
   // so the weekly limit cannot be bypassed by sending another email in the body.
   let userEmail = '';
   try {
-    const authUser = await verifyFirebaseToken(bearerToken(req));
-    userEmail = authUser.email || authUser.uid;
-  } catch {
-    userEmail = '';
+    const authUser = adminConfigured()
+      ? await requireVerified(req)
+      : await verifyFirebaseToken(bearerToken(req));
+    if (!authUser.emailVerified || (!authUser.role && !eligibleEmail(authUser.email))) {
+      return res.status(403).json({ error: 'school_email_required' });
+    }
+    userEmail = authUser.email;
+  } catch (err) {
+    if (err.status === 403) return res.status(403).json({ error: err.code });
   }
   if (!userEmail) {
     return res.status(401).json({

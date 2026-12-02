@@ -1,8 +1,10 @@
 // End-to-end checks of API v2 against the Firebase emulators (Auth + Firestore).
 // Run with: npm run test:emulator   (never touches the real project)
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createServer } from 'node:http';
+import { exampleBank } from '../fixtures/interview.js';
 
 const RUN = Boolean(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST);
 const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1`;
@@ -13,6 +15,27 @@ let admin;
 let db;
 let notifyReservation;
 let getBookId;
+
+const authRequest = async (action, body) => (await fetch(`${AUTH}/accounts:${action}?key=demo`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+})).json();
+
+async function googleSignIn(email) {
+  const result = await authRequest('signInWithIdp', {
+    requestUri: 'http://localhost:5173', returnSecureToken: true,
+    postBody: new URLSearchParams({
+      providerId: 'google.com', id_token: JSON.stringify({ sub: `google-${email}`, email, email_verified: true }),
+    }).toString(),
+  });
+  expect(result.idToken).toBeTruthy();
+  return { uid: result.localId, email, token: result.idToken };
+}
+
+async function privateRead(user, document) {
+  return fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${process.env.GCLOUD_PROJECT}/databases/(default)/documents/${document}`, {
+    headers: { Authorization: `Bearer ${user.token}` },
+  });
+}
 
 async function signUp(email, { verified = true } = {}) {
   const res = await fetch(`${AUTH}/accounts:signUp?key=demo`, {
@@ -75,10 +98,10 @@ describe.skipIf(!RUN)('API v2 on the emulators', () => {
     u.librarian = await signUp('muldasheva_v@ast.nis.edu.kz');
     u.director = await signUp('bekbolatov_zh@ast.nis.edu.kz');
     u.deputy = await signUp('nurysheva_a@ast.nis.edu.kz');
-    u.s1 = await signUp('student1@test.local');
-    u.s2 = await signUp('student2@test.local');
-    u.unverified = await signUp('nobody@test.local', { verified: false });
-    u.students = await Promise.all([3, 4, 5, 6, 7].map((n) => signUp(`student${n}@test.local`)));
+    u.s1 = await signUp('student1@ast.nis.edu.kz');
+    u.s2 = await signUp('student2@ast.nis.edu.kz');
+    u.unverified = await signUp('nobody@ast.nis.edu.kz', { verified: false });
+    u.students = await Promise.all([3, 4, 5, 6, 7].map((n) => signUp(`student${n}@ast.nis.edu.kz`)));
   }, 60000);
 
   it('health is public and reports the server as configured', async () => {
@@ -143,7 +166,7 @@ describe.skipIf(!RUN)('API v2 on the emulators', () => {
     expect(refused.every((r) => r.error === 'no_copies')).toBe(true);
     const inv = (await db.collection('inventory').doc(books.single).get()).data();
     expect(inv).toMatchObject({ total: 1, held: 1, issued: 0, available: 0 });
-  });
+  }, 20_000);
 
   it('a double click creates one reservation; a second one for the same book is refused', async () => {
     const a = await call(u.s1, 'POST', 'reservations', { bookId: books.triple, requestKey: 'same' });
@@ -166,23 +189,27 @@ describe.skipIf(!RUN)('API v2 on the emulators', () => {
     expect(prep.status).toBe(200);
     expect(prep.data.status).toBe('ready');
     expect(prep.data.notification.status).toBe('pending');
+    const message = await call(u.librarian, 'GET', `admin/reservations/${u.res.id}/pickup-message`);
+    expect(message.data.kz).toContain(u.res.code);
+    expect(message.data.ru).toContain('Библиотека, 2 этаж');
+    expect((await call(u.s1, 'GET', `admin/reservations/${u.res.id}/pickup-message`)).status).toBe(403);
     // e-mail: mail is not configured in tests → 503 from the route, then a fake sender
     expect((await call(u.librarian, 'POST', `admin/reservations/${u.res.id}/notify`)).error).toBe('mail_not_configured');
-    process.env.SMTP_HOST = 'smtp.test'; process.env.SMTP_USER = 'library@school.test'; process.env.SMTP_PASS = 'x';
+    process.env.SMTP_HOST = 'smtp.test'; process.env.SMTP_USER = 'library@school.test'; process.env.SMTP_PASS = 'x'; process.env.SMTP_PORT = '465';
     const sent = [];
     const librarian = { uid: u.librarian.uid, email: u.librarian.email, role: 'librarian' };
     const fail1 = await notifyReservation(librarian, u.res.id, { send: async () => { throw Object.assign(new Error('boom'), { code: 'ECONNREFUSED' }); } });
     expect(fail1.notification.status).toBe('failed');
-    const ok = await notifyReservation(librarian, u.res.id, { send: async (m) => { sent.push(m); return { messageId: '<1@test>', rejected: [] }; } });
+    const ok = await notifyReservation(librarian, u.res.id, { send: async (m) => { sent.push(m); return { messageId: '<1@test>', accepted: [m.to], rejected: [] }; } });
     expect(ok.notification.status).toBe('sent');
     expect(ok.notification.attempts).toBe(2);
     expect(sent[0].from).toBe('"Библиотека NIS Kitap" <library@school.test>');
-    expect(sent[0].to).toBe('student1@test.local');
+    expect(sent[0].to).toBe('student1@ast.nis.edu.kz');
     expect(sent[0].text).toContain('Адема');
     expect(sent[0].text).toContain(u.res.code);
     expect(sent[0].text).toContain('Библиотека, 2 этаж');
     expect(sent[0].html).not.toContain('<script');
-    delete process.env.SMTP_HOST; delete process.env.SMTP_USER; delete process.env.SMTP_PASS;
+    delete process.env.SMTP_HOST; delete process.env.SMTP_USER; delete process.env.SMTP_PASS; delete process.env.SMTP_PORT;
     // resend did not create a second reservation
     expect((await db.collection('reservations').where('uid', '==', u.s1.uid).get()).size).toBe(1);
 
@@ -347,4 +374,165 @@ describe.skipIf(!RUN)('API v2 on the emulators', () => {
     const after = (await db.collection('student_points').doc(u.s1.uid).get()).data().total;
     expect(after).toBe(before);
   });
+
+  it('blocks old external password and Google accounts from the API and Firestore but admits school Google and assigned staff', async () => {
+    const outside = await signUp('old-reader@external.example');
+    const externalGoogle = await googleSignIn('google@ast.nis.edu.kz.evil.example');
+    const schoolGoogle = await googleSignIn('google-reader@ast.nis.edu.kz');
+    for (const rejected of [outside, externalGoogle]) {
+      await db.collection('profiles').doc(rejected.uid).set({ email: rejected.email, uid: rejected.uid, emailVerified: true });
+      await db.collection('student_points').doc(rejected.uid).set({ total: 20 });
+      await db.collection('roles').doc(rejected.email).set({ role: 'student' });
+      expect((await call(rejected, 'GET', 'me')).error).toBe('school_email_required');
+      expect((await call(rejected, 'POST', 'reading/verify', { bookId: books.single })).error).toBe('school_email_required');
+      expect((await call(rejected, 'POST', 'reservations', { bookId: books.single })).error).toBe('school_email_required');
+      expect((await privateRead(rejected, `profiles/${rejected.uid}`)).status).toBe(403);
+      expect((await privateRead(rejected, `student_points/${rejected.uid}`)).status).toBe(403);
+      expect((await call(u.librarian, 'POST', 'admin/points/adjust', { uid: rejected.uid, points: 5, reason: 'External account test' })).error).toBe('school_email_required');
+      expect((await db.collection('student_points').doc(rejected.uid).get()).get('total')).toBe(20);
+    }
+    expect((await call(schoolGoogle, 'GET', 'me')).data.role).toBe('student');
+    expect((await privateRead(schoolGoogle, `profiles/${schoolGoogle.uid}`)).status).toBe(200);
+    expect((await privateRead(u.tech, `profiles/${u.tech.uid}`)).status).toBe(200);
+    await db.collection('roles').doc(externalGoogle.email).set({ role: 'librarian' });
+    expect((await call(externalGoogle, 'GET', 'admin/queue')).status).toBe(200);
+    expect((await privateRead(externalGoogle, `profiles/${externalGoogle.uid}`)).status).toBe(200);
+  }, 30_000);
+
+  it('claims one verification send at a time, reports SMTP outcomes, and accepts the refreshed email verification token', async () => {
+    const reader = await signUp('verify-first@ast.nis.edu.kz', { verified: false });
+    const { sendMyVerificationEmail } = await import('../../api/_lib/domain/mail.js');
+    const actor = { uid: reader.uid, email: reader.email, emailVerified: false, role: 'unverified' };
+    expect((await call(reader, 'POST', 'me/verification-email')).error).toBe('mail_not_configured');
+    for (const [key, value] of Object.entries({
+      SMTP_HOST: 'smtp.test', SMTP_PORT: '465', SMTP_USER: 'library@test.local', SMTP_PASS: 'test',
+    })) vi.stubEnv(key, value);
+    try {
+      const mock = vi.fn(async () => { throw Object.assign(new Error('private server response'), { code: 'EAUTH' }); });
+      await expect(sendMyVerificationEmail(actor, {}, { send: mock })).rejects.toMatchObject({ code: 'mail_failed', extra: {} });
+      const row = db.collection('verification_mail').doc(reader.uid);
+      expect((await row.get()).data()).toMatchObject({ status: 'failed', stage: 'smtp' });
+      await row.update({ lastAt: Date.now() - 130_000 });
+      const fakeSmtp = vi.fn(async (message) => ({ accepted: [message.to], rejected: [] }));
+      const sent = await Promise.allSettled([
+        sendMyVerificationEmail(actor, { locale: 'kz' }, { send: fakeSmtp }),
+        sendMyVerificationEmail(actor, { locale: 'kz' }, { send: fakeSmtp }),
+      ]);
+      expect(fakeSmtp).toHaveBeenCalledTimes(1);
+      expect(sent.find((item) => item.status === 'fulfilled').value).toEqual({ status: 'sent' });
+      expect(sent.find((item) => item.status === 'rejected').reason.code).toBe('too_soon');
+      expect((await call(reader, 'POST', 'me/verification-email')).error).toBe('too_soon');
+      const message = fakeSmtp.mock.calls[0][0];
+      expect(message.subject).toContain('растаңыз');
+      expect(message.to).toBe(reader.email);
+      const link = new URL(message.text.match(/https?:\/\/\S+/)[0]);
+      expect(link.searchParams.get('continueUrl')).toBe('https://www.niskitap.site/profile?emailVerification=1');
+      const verified = await authRequest('update', { oobCode: link.searchParams.get('oobCode') });
+      expect(verified.emailVerified).toBe(true);
+      expect((await call(reader, 'GET', 'me')).data.emailVerified).toBe(false);
+      const refreshed = await authRequest('signInWithPassword', { email: reader.email, password: 'test-password-1', returnSecureToken: true });
+      const confirmed = { ...reader, token: refreshed.idToken };
+      expect((await call(confirmed, 'GET', 'me')).data).toMatchObject({ role: 'student', emailVerified: true });
+      expect((await call(confirmed, 'POST', 'me/verification-email')).data.status).toBe('already_verified');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 30_000);
+
+  it('requires an approved book interview, isolates attempts, escalates uncertainty, and awards points only once', async () => {
+    const { resolveTrackable } = await import('../../api/_lib/catalog.js');
+    const { purgeReadingInterviews } = await import('../../api/_lib/domain/readingInterview.js');
+    const book = resolveTrackable('', 'h100_089');
+    const otherBook = resolveTrackable('', 'h100_005');
+    const passage = 'Герой вернулся домой, чтобы помочь родным.';
+    const requests = [];
+    const model = createServer(async (req, res) => {
+      let input = '';
+      for await (const chunk of req) input += chunk;
+      const payload = JSON.parse(input);
+      requests.push(payload);
+      const data = JSON.parse(payload.messages[1].content);
+      const matches = data.studentAnswer === passage ? [
+        { criterion: 1, quote: 'вернулся домой' }, { criterion: 2, quote: 'чтобы помочь' },
+      ] : [];
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ matches, uncertain: /возможно/iu.test(data.studentAnswer) }) } }] }));
+    });
+    await new Promise((resolve) => model.listen(0, '127.0.0.1', resolve));
+    const fields = { bookId: book.bookId, hundredId: book.hundredId };
+    const route = `admin/reading/materials/${book.hundredId}`;
+    const reader = await signUp('interview-reader@ast.nis.edu.kz');
+    const ambiguous = await signUp('interview-ambiguous@ast.nis.edu.kz');
+    for (const [key, value] of Object.entries({
+      READING_INTERVIEW_ENABLED: 'true', READING_AI_MODEL: 'synthetic-model', READING_AI_API_KEY: 'synthetic-key',
+      READING_AI_BASE_URL: `http://127.0.0.1:${model.address().port}/v1`,
+    })) vi.stubEnv(key, value);
+    try {
+      expect((await call(reader, 'POST', route, { ...exampleBank(), approved: true })).status).toBe(403);
+      expect((await call(reader, 'GET', `reading/interview/${otherBook.hundredId}`)).data.required).toBe(false);
+      expect((await call(u.librarian, 'POST', route, { ...exampleBank(), approved: true })).data.approved).toBe(true);
+      expect((await call(reader, 'POST', 'reading/interview/start', fields)).error).toBe('bad_transition');
+      expect((await call(reader, 'POST', 'reading/verify', { bookId: book.bookId, review: 'Попытка обхода' })).error).toBe('interview_required');
+      expect((await call(reader, 'POST', 'reading/verify', { ...fields, hundredId: otherBook.hundredId })).error).toBe('unknown_book');
+      expect((await call(u.librarian, 'POST', 'admin/reading/manual', { ...fields, uid: reader.uid, note: 'Попытка обхода' })).error).toBe('interview_required');
+      for (const student of [reader, ambiguous]) {
+        await call(student, 'GET', 'me');
+        expect((await call(student, 'POST', 'reading/status', { ...fields, status: 'finished' })).status).toBe(200);
+      }
+      const started = await Promise.all([1, 2].map(() => call(reader, 'POST', 'reading/interview/start', { ...fields, locale: 'en' })));
+      let attempt = started[0].data;
+      expect(attempt.id).toBe(started[1].data.id);
+      expect(attempt).toMatchObject({ status: 'active', language: 'en', total: 4 });
+      expect(JSON.stringify(attempt)).not.toMatch(/criteria|acceptedAnswers|Служебный пример/);
+      const first = { questionId: attempt.question.id, answer: passage };
+      const answerRoute = `reading/interview/${attempt.id}/answer`;
+      expect((await call(ambiguous, 'POST', answerRoute, first)).status).toBe(404);
+      expect((await call(reader, 'POST', answerRoute, { ...first, answer: 'Контакт reader@example.test' })).error).toBe('interview_contact_details');
+      expect((await privateRead(reader, `reading_interviews/${attempt.id}`)).status).toBe(403);
+      expect((await privateRead(reader, `reading_interview_materials/${book.hundredId}`)).status).toBe(403);
+      attempt = (await call(reader, 'POST', answerRoute, first)).data;
+      expect((await call(reader, 'POST', answerRoute, first)).data.question.id).toBe(attempt.question.id);
+      expect(requests).toHaveLength(1);
+      for (let n = 2; n <= 4; n += 1) {
+        expect(attempt.question.number).toBe(n);
+        attempt = (await call(reader, 'POST', answerRoute, { questionId: attempt.question.id, answer: passage })).data;
+      }
+      expect(attempt).toMatchObject({ status: 'passed', score: 8 });
+      const progressId = `${reader.uid}__${book.bookId}`;
+      expect((await db.collection('points_ledger').where('uid', '==', reader.uid).get()).size).toBe(0);
+      expect((await call(reader, 'GET', `admin/reading/${progressId}/interview`)).status).toBe(403);
+      expect((await call(u.librarian, 'GET', `admin/reading/${progressId}/interview`)).data.turns).toHaveLength(4);
+      expect((await call(u.director, 'GET', `admin/students/${reader.uid}/interviews`)).status).toBe(403);
+      expect((await call(u.librarian, 'GET', `admin/students/${reader.uid}/interviews`)).data[0]).toMatchObject({ id: attempt.id, status: 'passed' });
+      expect((await call(u.librarian, 'GET', `admin/students/${ambiguous.uid}/interviews/${attempt.id}`)).status).toBe(404);
+      const results = await Promise.all([1, 2].map(() => call(u.librarian, 'POST', `admin/reading/${progressId}/confirm`, { reviewAccepted: true })));
+      expect(results.map((x) => x.status).sort()).toEqual([200, 409]);
+      const ledger = await db.collection('points_ledger').where('uid', '==', reader.uid).get();
+      expect(ledger.docs.map((doc) => doc.get('action')).sort()).toEqual(['book_confirmed', 'hundred_bonus']);
+      expect((await db.collection('student_points').doc(reader.uid).get()).get('confirmedBooks')).toBe(1);
+      expect((await call(u.librarian, 'POST', 'admin/reading/manual', { ...fields, uid: reader.uid, note: 'Ещё раз' })).error).toBe('interview_required');
+
+      let uncertain = (await call(ambiguous, 'POST', 'reading/interview/start', fields)).data;
+      const uncertainRoute = `reading/interview/${uncertain.id}/answer`;
+      for (let n = 1; n <= 4; n += 1) {
+        uncertain = (await call(ambiguous, 'POST', uncertainRoute, { questionId: uncertain.question.id, answer: 'Возможно, герой вернулся домой.' })).data;
+      }
+      expect(uncertain.status).toBe('needs_review');
+      expect((await call(u.librarian, 'POST', `admin/reading/${ambiguous.uid}__${book.bookId}/retry`, { note: 'Уточните причину поступка.' })).status).toBe(200);
+      const retry = (await call(ambiguous, 'POST', 'reading/interview/start', fields)).data;
+      expect(retry.id).not.toBe(uncertain.id);
+      const expiredRef = db.collection('reading_interviews').doc(retry.id);
+      await expiredRef.update({ expiresAt: Date.now() - 1 });
+      expect((await call(ambiguous, 'POST', `reading/interview/${retry.id}/answer`, { questionId: retry.question.id, answer: passage })).error).toBe('interview_expired');
+      expect((await call(ambiguous, 'POST', 'reading/interview/start', fields)).error).toBe('interview_cooldown');
+      await expiredRef.update({ purgeAt: new Date(Date.now() - 1000) });
+      expect(await purgeReadingInterviews()).toBe(1);
+      expect((await expiredRef.get()).exists).toBe(false);
+      expect(JSON.stringify(requests)).not.toContain(reader.email);
+      expect(JSON.stringify(requests)).not.toContain(reader.uid);
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise((resolve) => model.close(resolve));
+    }
+  }, 60_000);
 });

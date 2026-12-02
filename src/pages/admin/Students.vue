@@ -58,6 +58,23 @@
           </li>
         </ul>
 
+        <details v-if="can('reading.verify') && detail.profile.uid !== session.uid" :key="detail.profile.uid" @toggle="loadInterviews">
+          <summary class="label">{{ t('interview.staffHistory') }}</summary>
+          <p v-if="interviewLoading" class="muted" role="status">{{ t('common.loading') }}</p>
+          <p v-else-if="interviewHistory?.length === 0" class="muted">{{ t('interview.staffNoHistory') }}</p>
+          <ul v-else-if="interviewHistory" class="rows">
+            <li v-for="attempt in interviewHistory" :key="attempt.id" class="row-item">
+              <div class="row-main">
+                <div class="row-title">{{ attempt.title }}</div>
+                <p class="row-meta">{{ fmt(attempt.startedAt) }} · {{ t(`interview.historyStatus.${attempt.librarianDecision || attempt.status}`) }}</p>
+                <button type="button" class="btn btn-sm btn-secondary" :disabled="interviewLoading"
+                  :aria-expanded="selectedInterview?.id === attempt.id" @click="showInterview(attempt.id)">{{ t('interview.staffView') }}</button>
+                <InterviewReview v-if="selectedInterview?.id === attempt.id" :attempt="selectedInterview" />
+              </div>
+            </li>
+          </ul>
+        </details>
+
         <h3>История классов</h3>
         <ul class="hist">
           <li v-for="h in detail.classHistory" :key="h.id">{{ fmt(h.at) }}: {{ h.from ? `${h.from.className} (${h.from.shanyrakName || '—'}) → ` : '' }}{{ h.to.className }} ({{ h.to.shanyrakName || '—' }}) · {{ SOURCE[h.source] || h.source }}<span v-if="h.reason"> · {{ h.reason }}</span></li>
@@ -77,6 +94,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { session } from '@/stores/session';
 import { toast } from '@/stores/ui';
 import { get, post, errorMessage } from '@/services/api';
+import { currentLocale, t } from '@/i18n';
+import InterviewReview from '@/components/InterviewReview.vue';
 
 const ACTION = { book_confirmed: 'Книга подтверждена', hundred_bonus: 'Бонус «100 кітап»', review_accepted: 'Отзыв засчитан', milestone: 'Достижение', reward: 'Награда', manual: 'Ручная корректировка', reversal: 'Отмена операции' };
 const ROLE = { librarian: 'библиотекарь', director: 'директор', deputy: 'завуч', tech_admin: 'техадмин', system: 'система' };
@@ -85,6 +104,9 @@ const can = (p) => session.permissions.includes(p);
 const list = ref([]);
 const q = ref('');
 const detail = ref(null);
+const interviewHistory = ref(null);
+const selectedInterview = ref(null);
+const interviewLoading = ref(false);
 
 const filtered = computed(() => {
   const s = q.value.trim().toLowerCase();
@@ -96,7 +118,35 @@ async function load() {
   try { list.value = await get('admin/students'); } catch (err) { toast(errorMessage(err), { type: 'error' }); }
 }
 async function open(uid) {
-  try { detail.value = await get(`admin/students/${uid}`); } catch (err) { toast(errorMessage(err), { type: 'error' }); }
+  try {
+    if (detail.value?.profile.uid !== uid) {
+      interviewHistory.value = null;
+      selectedInterview.value = null;
+    }
+    detail.value = await get(`admin/students/${uid}`);
+  } catch (err) { toast(errorMessage(err), { type: 'error' }); }
+}
+async function loadInterviews(event) {
+  if (!event.currentTarget.open || interviewHistory.value) return;
+  const uid = detail.value?.profile.uid;
+  if (!uid) return;
+  interviewLoading.value = true;
+  try {
+    const history = await get(`admin/students/${uid}/interviews`);
+    if (detail.value?.profile.uid === uid) interviewHistory.value = history;
+  } catch (err) { toast(errorMessage(err, currentLocale.value), { type: 'error' }); }
+  finally { interviewLoading.value = false; }
+}
+async function showInterview(attemptId) {
+  if (selectedInterview.value?.id === attemptId) { selectedInterview.value = null; return; }
+  const uid = detail.value?.profile.uid;
+  if (!uid) return;
+  interviewLoading.value = true;
+  try {
+    const attempt = await get(`admin/students/${uid}/interviews/${attemptId}`);
+    if (detail.value?.profile.uid === uid) selectedInterview.value = attempt;
+  } catch (err) { toast(errorMessage(err, currentLocale.value), { type: 'error' }); }
+  finally { interviewLoading.value = false; }
 }
 async function act(fn, msg) {
   try {

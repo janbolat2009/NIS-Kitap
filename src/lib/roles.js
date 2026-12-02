@@ -20,6 +20,19 @@ export function cleanEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
+export const SCHOOL_EMAIL_DOMAIN = 'ast.nis.edu.kz';
+export const SCHOOL_EMAIL_PATTERN = `^[^@\\s]+@${SCHOOL_EMAIL_DOMAIN.replaceAll('.', '[.]')}$`;
+const schoolEmail = new RegExp(SCHOOL_EMAIL_PATTERN);
+
+export function isSchoolEmail(email) {
+  return schoolEmail.test(cleanEmail(email));
+}
+
+export function eligibleEmail(email, storedRole, config = access) {
+  return isSchoolEmail(email) || Boolean(roleFromConfig(email, config))
+    || (ASSIGNABLE_ROLES.includes(storedRole) && isStaff(storedRole));
+}
+
 export function configuredEmails(list) {
   return (Array.isArray(list) ? list : []).map(cleanEmail).filter((e) => e && !PLACEHOLDER.test(e));
 }
@@ -53,14 +66,15 @@ export function roleBlockReason(actorEmail, targetEmail, config = access) {
 
 // Final role. Config wins, then a roles/{email} document written by a tech admin
 // through the API (tech_admin itself is never accepted from a document), then
-// 'student' for any signed-in account with a verified e-mail.
+// 'student' for verified school addresses only.
 // A role sent by the client (profile, localStorage, query string) is never used.
 export function resolveRole({ email, emailVerified, storedRole } = {}, config = access) {
   if (!email) return 'guest';
+  if (!eligibleEmail(email, storedRole, config)) return 'restricted';
   if (!emailVerified) return 'unverified';
   const fromConfig = roleFromConfig(email, config);
   if (fromConfig) return fromConfig;
-  if (storedRole && ASSIGNABLE_ROLES.includes(storedRole)) return storedRole;
+  if (ASSIGNABLE_ROLES.includes(storedRole)) return storedRole;
   return 'student';
 }
 

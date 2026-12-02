@@ -17,7 +17,8 @@
       <form class="form" novalidate @submit.prevent="submit">
         <div class="field">
           <label class="label" for="auth-email">{{ t('authx.email') }}</label>
-          <input id="auth-email" v-model.trim="email" class="input" type="email" autocomplete="email" required />
+          <input id="auth-email" v-model.trim="email" class="input" type="email" autocomplete="email" :aria-describedby="mode === 'register' ? 'auth-school-email' : undefined" required />
+          <small v-if="mode === 'register'" id="auth-school-email" class="muted">{{ t('authx.schoolHint') }}</small>
         </div>
         <div class="field">
           <label class="label" for="auth-pass">{{ t('authx.password') }}</label>
@@ -52,12 +53,16 @@ import {
   sendPasswordResetEmail,
 } from 'firebase/auth';
 import { auth, googleProvider } from '@/firebase';
-import { t } from '@/i18n';
+import { currentLocale, t } from '@/i18n';
 import { ui, closeAuth, toast } from '@/stores/ui';
-import { refreshMe } from '@/stores/session';
-import { post } from '@/services/api';
+import { refreshMe, refreshVerifiedEmail, session } from '@/stores/session';
+import { cleanEmail, isSchoolEmail, roleFromConfig } from '@/lib/roles';
+import { post, verificationEmailError } from '@/services/api';
 import ClassFields from '@/components/ClassFields.vue';
+import { useRoute, useRouter } from 'vue-router';
 
+const route = useRoute();
+const router = useRouter();
 const mode = ref(ui.authMode);
 const email = ref('');
 const password = ref('');
@@ -74,15 +79,28 @@ function onKey(e) { if (e.key === 'Escape') close(); }
 onMounted(() => { document.body.classList.add('modal-open'); window.addEventListener('keydown', onKey); });
 onBeforeUnmount(() => { document.body.classList.remove('modal-open'); window.removeEventListener('keydown', onKey); });
 
+async function finishSignIn(user) {
+  if (!isSchoolEmail(user.email) && !roleFromConfig(user.email)) {
+    const me = await refreshMe();
+    if (!me) {
+      error.value = t(session.role === 'restricted' ? 'authx.schoolEmail' : 'authx.loginError');
+      return;
+    }
+  }
+  if (route.query.emailVerification === '1') await router.push({ path: '/profile', query: { emailVerification: '1' } });
+  else if (route.query.cabinetTab === 'loans') await router.push({ path: '/profile', query: { tab: 'loans' } });
+  close();
+}
+
 async function google() {
   error.value = '';
   busy.value = true;
   try {
-    await signInWithPopup(auth, googleProvider);
-    close();
+    const cred = await signInWithPopup(auth, googleProvider);
+    await finishSignIn(cred.user);
   } catch (err) {
     if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(err.code)) {
-      await signInWithRedirect(auth, googleProvider);
+      try { await signInWithRedirect(auth, googleProvider); } catch { error.value = t('authx.googleError'); }
       return;
     }
     if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(err.code)) error.value = t('authx.googleError');
@@ -96,20 +114,26 @@ async function submit() {
   if (!email.value || !password.value) return;
   busy.value = true;
   try {
+    const normalizedEmail = cleanEmail(email.value);
     if (mode.value === 'login') {
-      const cred = await signInWithEmailAndPassword(auth, email.value, password.value);
-      if (!cred.user.emailVerified) {
-        try { await post('me/verification-email'); } catch { /* sent recently */ }
-      }
-      close();
+      const cred = await signInWithEmailAndPassword(auth, normalizedEmail, password.value);
+      await finishSignIn(cred.user);
       return;
     }
+    if (!isSchoolEmail(normalizedEmail)) { error.value = t('authx.schoolEmail'); return; }
     if (password.value.length < 8) { error.value = t('authx.weak'); return; }
     if (password.value !== password2.value) { error.value = t('authx.mismatch'); return; }
     if (!person.firstName) { error.value = `${t('onboarding.firstName')}?`; return; }
-    const cred = await createUserWithEmailAndPassword(auth, email.value, password.value);
-    await updateProfile(cred.user, { displayName: [person.firstName, person.lastName].filter(Boolean).join(' ') });
-    try { await post('me/verification-email'); } catch { /* optional, the Cabinet has a resend button */ }
+    const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, password.value);
+    try {
+      const result = await post('me/verification-email', { locale: currentLocale.value });
+      if (result?.status === 'sent') toast(t('authx.verifySent'), { timeout: 6500 });
+      else if (result?.status === 'already_verified') await refreshVerifiedEmail();
+      else toast(t('authx.mailFailed'), { type: 'error', timeout: 6500 });
+    } catch (err) {
+      toast(verificationEmailError(err, currentLocale.value), { type: 'error', timeout: 6500 });
+    }
+    await updateProfile(cred.user, { displayName: [person.firstName, person.lastName].filter(Boolean).join(' ') }).catch(() => {});
     if (person.className) {
       // The server checks the class against the school list and sets the shanyrak itself.
       try {
@@ -119,7 +143,6 @@ async function submit() {
       }
     }
     await refreshMe();
-    toast(t('authx.verifySent'), { timeout: 6000 });
     close();
   } catch (err) {
     error.value = err.code === 'auth/email-already-in-use' ? t('authx.inUse') : t('authx.loginError');
@@ -132,7 +155,7 @@ async function reset() {
   error.value = '';
   if (!email.value) { error.value = t('authx.email'); return; }
   try {
-    await sendPasswordResetEmail(auth, email.value);
+    await sendPasswordResetEmail(auth, cleanEmail(email.value));
   } catch {
     // Same answer whether or not the address exists.
   }

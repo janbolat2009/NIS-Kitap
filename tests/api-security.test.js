@@ -6,11 +6,12 @@ import path from 'node:path';
 vi.mock('../api/_lib/firebaseAuth.js', () => ({
   bearerToken: (req) => (req.headers.authorization || '').replace(/^Bearer\s+/i, ''),
   verifyFirebaseToken: async (token) => {
-    if (token === 'valid-student') return { uid: 'u1', email: 'pupil@school.kz', emailVerified: true, name: 'Pupil' };
+    if (token === 'valid-student') return { uid: 'u1', email: 'pupil@ast.nis.edu.kz', emailVerified: true, name: 'Pupil' };
+    if (token === 'external-reader') return { uid: 'u2', email: 'pupil@ast.nis.edu.kz.evil.example', emailVerified: true, name: 'Pupil' };
     throw new Error('bad_token');
   },
   requireUser: async (req, res) => {
-    if (req.headers.authorization === 'Bearer valid-student') return { uid: 'u1', email: 'pupil@school.kz', emailVerified: true, name: 'Pupil' };
+    if (req.headers.authorization === 'Bearer valid-student') return { uid: 'u1', email: 'pupil@ast.nis.edu.kz', emailVerified: true, name: 'Pupil' };
     res.status(401).json({ error: 'unauthorized' });
     return null;
   },
@@ -50,6 +51,14 @@ describe('AI search API', () => {
     expect(res.statusCode).toBe(200);
     expect(Array.isArray(res.body.books)).toBe(true);
     for (const b of res.body.books) expect(catalogTitles.has(b.title)).toBe(true);
+  });
+
+  it('refuses the existing search for a verified external reader', async () => {
+    const { default: handler } = await import('../api/gemini/search.js');
+    const res = mockRes();
+    await handler({ method: 'POST', headers: { authorization: 'Bearer external-reader' }, body: { prompt: 'Абай' } }, res);
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error).toBe('school_email_required');
   });
 });
 

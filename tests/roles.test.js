@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveRole, roleFromConfig, can, canAssignRole, permissionsOf, isStaff, configuredStaff, roleBlockReason } from '../src/lib/roles.js';
+import { resolveRole, roleFromConfig, isSchoolEmail, can, canAssignRole, permissionsOf, isStaff, configuredStaff, roleBlockReason } from '../src/lib/roles.js';
 import { PERMISSIONS, ROLES } from '../src/lib/permissions.js';
 
 const config = {
@@ -19,15 +19,29 @@ describe('role resolution', () => {
   it('needs a verified e-mail for any role', () => {
     expect(resolveRole({ email: 'director@school.kz', emailVerified: false }, config)).toBe('unverified');
     expect(resolveRole({ email: '', emailVerified: true }, config)).toBe('guest');
-    expect(resolveRole({ email: 'pupil@school.kz', emailVerified: true }, config)).toBe('student');
+    expect(resolveRole({ email: 'pupil@ast.nis.edu.kz', emailVerified: true }, config)).toBe('student');
   });
 
   it('accepts only assignable roles from roles/{email}; tech_admin only from config', () => {
     expect(resolveRole({ email: 'x@school.kz', emailVerified: true, storedRole: 'librarian' }, config)).toBe('librarian');
-    expect(resolveRole({ email: 'x@school.kz', emailVerified: true, storedRole: 'tech_admin' }, config)).toBe('student');
-    expect(resolveRole({ email: 'x@school.kz', emailVerified: true, storedRole: 'super_admin' }, config)).toBe('student');
+    expect(resolveRole({ email: 'x@school.kz', emailVerified: true, storedRole: 'tech_admin' }, config)).toBe('restricted');
+    expect(resolveRole({ email: 'x@school.kz', emailVerified: true, storedRole: 'super_admin' }, config)).toBe('restricted');
     // config wins over a stored role
     expect(resolveRole({ email: 'lib@school.kz', emailVerified: true, storedRole: 'director' }, config)).toBe('librarian');
+  });
+
+  it('admits the exact school domain and explicit work addresses only, irrespective of provider', () => {
+    for (const provider of ['password', 'google.com']) {
+      for (const email of [' pupil@AST.NIS.EDU.KZ ', 'first.last+test@ast.nis.edu.kz']) {
+        expect(isSchoolEmail(email)).toBe(true);
+        expect(resolveRole({ email, emailVerified: true, provider }, config)).toBe('student');
+      }
+      for (const email of ['pupil@ast.nis.edu.kz.evil.com', 'pupil@fake-ast.nis.edu.kz', 'pupil@astXnisXeduXkz', 'pu pil@ast.nis.edu.kz', 'x@y@ast.nis.edu.kz']) {
+        expect(isSchoolEmail(email)).toBe(false);
+        expect(resolveRole({ email, emailVerified: true, storedRole: 'student', provider }, config)).toBe('restricted');
+      }
+      expect(resolveRole({ email: 'tech@school.kz', emailVerified: true, provider }, config)).toBe('tech_admin');
+    }
   });
 });
 

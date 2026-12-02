@@ -38,14 +38,30 @@
           <p class="hint">{{ t('hundred.statusHint') }}</p>
           <p v-if="progress?.decisionNote && ['rejected', 'revoked'].includes(state)" class="note">{{ t('hundred.rejectedNote', { note: progress.decisionNote }) }}</p>
           <div class="more">
-            <button v-if="canRequest" type="button" class="btn btn-primary" :disabled="busy" @click="openVerify">{{ t('hundred.sendForReview') }}</button>
+            <button v-if="canRequest && interview?.required === false" type="button" class="btn btn-primary" :disabled="busy" @click="openVerify">{{ t('hundred.sendForReview') }}</button>
+            <button v-if="canShowInterview" type="button" class="btn btn-primary" :aria-expanded="interviewOpen" @click="interviewOpen = !interviewOpen">
+              {{ t(interview?.resume ? 'interview.resume' : state === 'pending' ? 'interview.viewResult' : 'interview.start') }}
+            </button>
+            <button v-if="interviewError" type="button" class="btn btn-secondary" @click="loadInterview">{{ t('interview.reload') }}</button>
             <button v-if="state === 'pending'" type="button" class="btn btn-secondary" :disabled="busy" @click="withdraw">{{ t('hundred.withdraw') }}</button>
           </div>
+          <p v-if="interviewError" class="hint" role="alert">{{ interviewError }}</p>
+          <p v-else-if="canRequest && interview?.required && !interview.available" class="hint">{{ t('interview.unavailable') }}</p>
+          <ReadingInterview v-if="interviewOpen && (canShowInterview || interview?.attempt)" :key="entry.id"
+            :hundred-id="entry.id" :available="Boolean(interview?.available) && canRequest" :initial-attempt="interview?.attempt"
+            :can-restart="state === 'rejected' && progress?.method === 'interview'" @update="updateInterview" />
         </section>
 
         <section class="block" aria-labelledby="hb-about">
           <h2 id="hb-about" class="h3">{{ t('hundred.about') }}</h2>
-          <p class="desc">{{ description || t('hundred.aboutEmpty') }}</p>
+          <p v-if="description" class="desc" :lang="description.language === 'kz' ? 'kk' : description.language">{{ description.text }}</p>
+          <p v-else class="desc">{{ t(descriptionError ? 'descriptions.loadError' : 'descriptions.awaiting') }}</p>
+          <p v-if="description" class="hint">
+            {{ t('descriptions.source') }}
+            <a v-if="description.url" :href="description.url" target="_blank" rel="noopener noreferrer" class="link-sm">{{ description.source }}</a>
+            <span v-else>{{ description.source }}</span>
+            · {{ t('descriptions.checked', { date: checkedDate }) }}
+          </p>
         </section>
 
         <section class="block" aria-labelledby="hb-fund">
@@ -53,7 +69,7 @@
           <p class="avail" :class="availClass">{{ availText }}</p>
           <div class="more">
             <router-link v-if="canReserve" :to="{ path: `/book/${encodeURIComponent(entry.catalogTitle)}`, hash: '#reserve' }" class="btn btn-secondary">{{ t('loan.reserve') }}</router-link>
-            <router-link v-if="entry.catalogTitle" :to="`/book/${encodeURIComponent(entry.catalogTitle)}`" class="btn btn-ghost">{{ t('hundred.catalogPage') }}</router-link>
+            <router-link v-if="entry.catalogTitle" :to="{ path: `/book/${encodeURIComponent(entry.catalogTitle)}`, hash: '#reserve' }" class="btn btn-ghost">{{ t('hundred.catalogPage') }}</router-link>
           </div>
         </section>
       </div>
@@ -96,14 +112,15 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { fitOpenBookFor } from '@/lib/bookFit';
 import { useRoute } from 'vue-router';
 import HundredCover from '@/components/HundredCover.vue';
+import ReadingInterview from '@/components/ReadingInterview.vue';
 import { t, currentLocale } from '@/i18n';
 import { session } from '@/stores/session';
 import { openLogin, toast } from '@/stores/ui';
 import { displayStatus } from '@/lib/workflow';
-import { errorMessage } from '@/services/api';
-import { getBookByTitle } from '@/services/bookService';
+import { errorMessage, get } from '@/services/api';
+import { schoolDateLabel } from '@/lib/schoolCalendar';
 import {
-  loadHundredBooks, trackId, watchMyProgress, getAvailabilityMany, setReadingStatus, requestVerification, withdrawVerification,
+  loadHundredBooks, trackId, hundredProgress, watchMyProgress, getAvailabilityMany, setReadingStatus, requestVerification, withdrawVerification,
 } from '@/services/library';
 
 const route = useRoute();
@@ -111,11 +128,19 @@ const entry = ref(null);
 const loading = ref(true);
 const progress = ref(null);
 const availability = ref(null);
-const description = ref('');
+const description = ref(null);
+const descriptionError = ref(false);
+const checkedDate = computed(() => description.value
+  ? schoolDateLabel(`${description.value.reviewedAt}T12:00:00Z`, '+00:00', currentLocale.value) : '');
+let descriptionRequest = 0;
 const busy = ref(false);
 // What the switch shows right after a tap, before the server confirms it.
 const optimistic = ref('');
 const verifyOpen = ref(false);
+const interviewOpen = ref(false);
+const interview = ref(null);
+const interviewError = ref('');
+let interviewRequest = 0;
 const stage = ref(null);
 const coverFit = ref(null);
 const vForm = reactive({ review: '', publish: false, rating: 5 });
@@ -137,6 +162,8 @@ const optionIndex = computed(() => Math.max(0, options.value.findIndex((o) => o.
 const state = computed(() => displayStatus(progress.value));
 const locked = computed(() => ['pending', 'confirmed'].includes(progress.value?.verificationStatus));
 const canRequest = computed(() => progress.value?.status === 'finished' && ['none', 'rejected', 'revoked', undefined].includes(progress.value?.verificationStatus));
+const canShowInterview = computed(() => (canRequest.value && interview.value?.required && (interview.value?.available || interview.value?.attempt))
+  || (state.value === 'pending' && progress.value?.method === 'interview' && interview.value?.attempt));
 
 const avail = computed(() => {
   const e = entry.value;
@@ -180,7 +207,8 @@ async function choose(key) {
   busy.value = true;
   optimistic.value = key;
   try {
-    await setReadingStatus(trackId(entry.value), key, entry.value.id);
+    const saved = await setReadingStatus(trackId(entry.value), key, entry.value.id);
+    progress.value = saved.status === 'none' ? null : saved;
   } catch (err) {
     optimistic.value = '';
     toast(errorMessage(err, currentLocale.value), { type: 'error' });
@@ -229,7 +257,6 @@ async function load() {
     entry.value = data.books.find((b) => b.id === route.params.id && b.isActive !== false) || null;
     if (entry.value) {
       if (entry.value.catalogBookId) getAvailabilityMany([entry.value.catalogBookId]).then((m) => { availability.value = m.get(entry.value.catalogBookId) || null; }).catch(() => {});
-      if (entry.value.catalogTitle) getBookByTitle(entry.value.catalogTitle).then((b) => { description.value = b?.description || ''; }).catch(() => {});
     }
   } catch {
     entry.value = null;
@@ -238,17 +265,42 @@ async function load() {
   }
 }
 
-watch(() => session.uid, () => {
+async function loadInterview() {
+  const request = ++interviewRequest;
+  interviewError.value = '';
+  if (!entry.value || !session.uid || !session.emailVerified || session.role === 'restricted' || progress.value?.status !== 'finished') {
+    interview.value = null;
+    interviewOpen.value = false;
+    return;
+  }
+  try {
+    const state = await get(`reading/interview/${entry.value.id}`);
+    if (request === interviewRequest) interview.value = state;
+  } catch (err) {
+    if (request === interviewRequest) interviewError.value = errorMessage(err, currentLocale.value);
+  }
+}
+
+function updateInterview(attempt) {
+  if (interview.value) interview.value = { ...interview.value, attempt, resume: attempt.status === 'active' };
+}
+
+watch(() => [session.uid, session.emailVerified, session.role === 'restricted', entry.value], ([uid, verified, restricted, e]) => {
   unwatch();
-  unwatch = watchMyProgress((map) => {
-    progress.value = entry.value ? map.get(trackId(entry.value)) || null : null;
-    optimistic.value = '';
-  });
+  if (!uid || !verified || restricted || !e) { progress.value = null; return; }
+  unwatch = watchMyProgress((map) => { progress.value = hundredProgress(map, e); optimistic.value = ''; });
 }, { immediate: true });
-watch(entry, (e) => {
-  if (e) {
-    unwatch();
-    unwatch = watchMyProgress((map) => { progress.value = map.get(trackId(e)) || null; optimistic.value = ''; });
+watch(() => [entry.value?.id, session.uid, session.emailVerified, session.role === 'restricted', progress.value?.status, progress.value?.verificationStatus], loadInterview);
+watch(() => [entry.value?.id, currentLocale.value], async ([id, language]) => {
+  const request = ++descriptionRequest;
+  description.value = null;
+  descriptionError.value = false;
+  if (!id) return;
+  try {
+    const item = await get(`hundred/${id}/description`, { locale: language });
+    if (request === descriptionRequest) description.value = item;
+  } catch {
+    if (request === descriptionRequest) descriptionError.value = true;
   }
 });
 // The book arrives open and closes. Its open position is measured first (hidden),
@@ -261,6 +313,14 @@ watch(() => (loading.value ? null : entry.value), async (e) => {
 });
 watch(verifyOpen, (v) => document.body.classList.toggle('modal-open', v));
 onMounted(load);
+watch(() => route.params.id, () => {
+  progress.value = null;
+  interview.value = null;
+  interviewOpen.value = false;
+  availability.value = null;
+  description.value = null;
+  load();
+});
 onBeforeUnmount(() => { unwatch(); document.body.classList.remove('modal-open'); });
 </script>
 

@@ -96,7 +96,7 @@ export async function assignRole(actor, body) {
 
 // ---------- settings ----------
 export async function getSettings() {
-  const [school, rules, mail] = await Promise.all([getSchool(), getRules(), mailStatus()]);
+  const [school, rules, mail] = await Promise.all([getSchool(), getRules(), mailStatus({ includeRecent: true })]);
   return { school, rules, mail };
 }
 

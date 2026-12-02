@@ -800,7 +800,8 @@
       "catalogLanguage": "Қазақ",
       "catalogCopies": 5,
       "catalogVisible": true,
-      "isActive": true
+      "isActive": true,
+      "readingBookId": "h100_053"
     },
     {
       "id": "h100_054",

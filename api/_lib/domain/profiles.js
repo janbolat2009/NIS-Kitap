@@ -10,7 +10,7 @@ import { getSchool } from '../settings.js';
 import {
   classMapId, cleanPersonName, publicShortName, splitDisplayName, gradeOf, normalizeClassName, readerLabel,
 } from '../../../src/lib/school.js';
-import { cleanEmail } from '../../../src/lib/roles.js';
+import { cleanEmail, isSchoolEmail } from '../../../src/lib/roles.js';
 
 const profiles = () => db().collection('profiles');
 
@@ -22,6 +22,7 @@ export function publicSchool(school) {
     loanDays: school.loanDays,
     maxOpenReservations: school.maxOpenReservations,
     pickupPlaces: school.pickupPlaces,
+    utcOffset: school.utcOffset,
     selfClassChangeDays: school.selfClassChangeDays,
   };
 }
@@ -130,7 +131,7 @@ export async function getMe(actor) {
     if (profile.classId) {
       await db().collection('class_history').add(historyEntry(actor.uid, actor.email, null, profile, null, 'import', 'roster'));
     }
-  } else if (profile.emailVerified !== actor.emailVerified || profile.email !== actor.email) {
+  } else if (profile.email !== actor.email || (actor.emailVerified && profile.emailVerified !== true)) {
     await ref.update({ emailVerified: actor.emailVerified, email: actor.email, updatedAt: now });
     profile = { ...profile, emailVerified: actor.emailVerified, email: actor.email };
   }
@@ -160,6 +161,7 @@ async function loadMap(tx, academicYear, className) {
  * after that only the tech admin can move the student.
  */
 export async function setMyClass(actor, body) {
+  if (!isSchoolEmail(actor.email)) fail(403, 'school_email_required');
   const school = await getSchool();
   const className = normalizeClassName(str(body.className, { max: 6, required: true, field: 'className' }));
   const firstName = cleanPersonName(str(body.firstName, { max: 40, field: 'firstName' }), 40);
@@ -195,7 +197,7 @@ export async function setMyClass(actor, body) {
       ...classFields(map, school, 'self', now),
       selfClassChanges,
       email: actor.email,
-      emailVerified: actor.emailVerified,
+      emailVerified: actor.emailVerified || (before.email === actor.email && before.emailVerified === true),
       updatedAt: now,
     };
     tx.set(ref, after);

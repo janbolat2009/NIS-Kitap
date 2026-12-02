@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PERMISSIONS, STAFF_ROLES, ASSIGNABLE_ROLES } from '../src/lib/permissions.js';
+import { SCHOOL_EMAIL_PATTERN } from '../src/lib/roles.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const access = JSON.parse(fs.readFileSync(path.join(root, 'config/access.json'), 'utf8'));
@@ -28,6 +29,8 @@ for (const key of ['TECH_ADMIN_EMAILS', 'DIRECTOR_EMAILS', 'DEPUTY_EMAILS', 'LIB
 }
 rules = rules.replaceAll('__STAFF_ROLES__', quoteList(STAFF_ROLES));
 rules = rules.replaceAll('__ASSIGNABLE_ROLES__', quoteList(ASSIGNABLE_ROLES));
+rules = rules.replaceAll('__ASSIGNABLE_STAFF_ROLES__', quoteList(ASSIGNABLE_ROLES.filter((role) => STAFF_ROLES.includes(role))));
+rules = rules.replaceAll('__SCHOOL_EMAIL_PATTERN__', () => SCHOOL_EMAIL_PATTERN.replaceAll('\\', '\\\\'));
 
 const fns = Object.entries(PERMISSIONS)
   .map(([perm, roles]) => `    function can_${perm.replace(/\./g, '_')}() { return hasAny(${quoteList(roles)}); }`)

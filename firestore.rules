@@ -21,8 +21,8 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
     function myEmail() { return request.auth.token.email.lower(); }
-    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
-    function owner() { return signedIn() && resource.data.uid == request.auth.uid; }
+    function isMe(uid) { return admitted() && request.auth.uid == uid; }
+    function owner() { return admitted() && resource.data.uid == request.auth.uid; }
 
     function rolePath() { return /databases/$(database)/documents/roles/$(myEmail()); }
     function storedRole() {
@@ -36,9 +36,11 @@ service cloud.firestore {
         : myEmail() in ['bekbolatov_zh@ast.nis.edu.kz'] ? 'director'
         : myEmail() in ['nurysheva_a@ast.nis.edu.kz'] ? 'deputy'
         : myEmail() in ['muldasheva_v@ast.nis.edu.kz'] ? 'librarian'
-        : storedRole();
+        : myEmail().matches('^[^@\\s]+@ast[.]nis[.]edu[.]kz$') ? storedRole()
+        : storedRole() in ['librarian', 'deputy', 'director'] ? storedRole() : 'none';
     }
     function hasAny(roles) { return verified() && role() in roles; }
+    function admitted() { return role() != 'none'; }
 
     function can_fund_manage() { return hasAny(['librarian']); }
     function can_loans_manage() { return hasAny(['librarian']); }
@@ -84,7 +86,7 @@ service cloud.firestore {
       allow write: if false;
     }
     match /roles/{email} {
-      allow read: if (verified() && email == myEmail()) || can_roles_manage();
+      allow read: if (admitted() && email == myEmail()) || can_roles_manage();
       allow write: if false;
     }
 
@@ -107,7 +109,7 @@ service cloud.firestore {
     }
     // Roster imported by staff (old version); read by the server.
     match /students/{email} {
-      allow read: if (verified() && email == myEmail()) || can_students_view();
+      allow read: if (admitted() && email == myEmail()) || can_students_view();
       allow write: if false;
     }
     match /memberships/{id} {
@@ -123,19 +125,19 @@ service cloud.firestore {
     match /reading_events/{id} {
       allow read: if owner() || can_reports_view();
       // A reader may log their own page views and bookmarks for statistics.
-      allow create: if verified()
+      allow create: if admitted()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.type in ['view', 'bookmark', 'unbookmark']
         && request.resource.data.keys().hasOnly(['uid', 'type', 'source', 'occurredAt', 'metadata', 'bookId', 'bookTitle', 'bookAuthor', 'language', 'genre', 'isHundred', 'hundredId']);
       allow update, delete: if false;
     }
     match /bookmarks/{id} {
-      allow read: if signedIn() && id.matches(request.auth.uid + '__.*');
-      allow create, update: if verified()
+      allow read: if admitted() && id.matches(request.auth.uid + '__.*');
+      allow create, update: if admitted()
         && id.matches(request.auth.uid + '__.*')
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.keys().hasOnly(['uid', 'bookId', 'bookTitle', 'bookAuthor', 'language', 'genre', 'isHundred', 'hundredId', 'createdAt']);
-      allow delete: if signedIn() && id.matches(request.auth.uid + '__.*');
+      allow delete: if admitted() && id.matches(request.auth.uid + '__.*');
     }
     match /reviews/{id} {
       allow read: if resource.data.status == 'published' || owner() || can_reviews_moderate();
@@ -164,6 +166,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // API-only: waitlist membership and notification jobs contain private data.
+    // The only public views are reservation stock counts and API projections.
+    match /book_waitlist/{id} { allow read, write: if false; }
+    match /waitlist_books/{id} { allow read, write: if false; }
+    match /library_mail/{id} { allow read, write: if false; }
+    match /reading_plans/{id} { allow read, write: if false; }
+    match /hundred_descriptions/{id} { allow read, write: if false; }
+
     // ---------- points ----------
     match /points_ledger/{id} {
       allow read: if owner() || can_points_view_all();
@@ -175,7 +185,7 @@ service cloud.firestore {
     }
     // Short public rows («Имя Ф., 10A»), only for signed-in readers.
     match /leaderboard/{uid} {
-      allow read: if verified();
+      allow read: if admitted();
       allow write: if false;
     }
     // Shanyrak totals by month, kind and class — no personal data.

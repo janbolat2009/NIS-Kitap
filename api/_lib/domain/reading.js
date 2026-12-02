@@ -8,7 +8,7 @@
 import { db } from '../admin.js';
 import { fail, str, int, bool, oneOf, id as idParam } from '../http.js';
 import { audit } from '../audit.js';
-import { assertNotSelf } from '../auth.js';
+import { assertNotSelf, assertSchoolReader } from '../auth.js';
 import { rateLimit } from '../rateLimit.js';
 import { getSchool, getRules } from '../settings.js';
 import { resolveTrackable } from '../catalog.js';
@@ -16,6 +16,9 @@ import { writeEntries, onlyNew, snapshotOf, reverseEntry } from './points.js';
 import { upsertReviewInTx } from './reviews.js';
 import { entriesForConfirmation, milestoneEntries, actionOf, reversalEntry } from '../../../src/lib/points.js';
 import { sanitizeReviewText } from '../../../src/lib/reviews.js';
+import { interviewMaterial } from './interviewMaterials.js';
+import { allowInterviewRetry, linkedInterview } from './readingInterview.js';
+import { readingProgress } from './readingProgress.js';
 
 const coll = (name) => db().collection(name);
 const STATUSES = ['want', 'reading', 'finished', 'none'];
@@ -69,10 +72,10 @@ export async function setStatus(actor, body) {
   const status = oneOf(body.status, STATUSES, 'status');
   const book = bookOf(body);
   await rateLimit(`reading_${actor.uid}`, { limit: 120, windowSec: 3600 });
-  const ref = coll('reading_progress').doc(`${actor.uid}__${book.bookId}`);
   const now = new Date().toISOString();
   return db().runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const snap = await readingProgress(tx, actor.uid, book);
+    const ref = snap.ref;
     const cur = snap.exists ? snap.data() : null;
     if (cur && ['pending', 'confirmed'].includes(cur.verificationStatus)) fail(409, 'locked');
     if (status === 'none') {
@@ -101,13 +104,14 @@ export async function requestVerification(actor, body) {
   const review = sanitizeReviewText(str(body.review, { max: 4000, field: 'review' }));
   const rating = body.rating === undefined || body.rating === null || body.rating === '' ? null : int(body.rating, { min: 1, max: 5, field: 'rating' });
   const publish = bool(body.publishReview);
-  const ref = coll('reading_progress').doc(`${actor.uid}__${book.bookId}`);
   const now = new Date().toISOString();
   return db().runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const [snap, bank] = await Promise.all([readingProgress(tx, actor.uid, book), interviewMaterial(book, tx)]);
+    const ref = snap.ref;
     const cur = snap.exists ? snap.data() : null;
     if (cur?.verificationStatus === 'confirmed') fail(409, 'already_confirmed');
     if (cur?.verificationStatus === 'pending') fail(409, 'already_pending');
+    if (bank) fail(409, 'interview_required');
     let reviewResult = null;
     if (publish && review) reviewResult = await upsertReviewInTx(tx, actor, book, { rating: rating || 5, text: review }, 'hundred_request');
     const next = {
@@ -133,9 +137,9 @@ export async function requestVerification(actor, body) {
 
 export async function withdrawRequest(actor, body) {
   const book = bookOf(body);
-  const ref = coll('reading_progress').doc(`${actor.uid}__${book.bookId}`);
   return db().runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const snap = await readingProgress(tx, actor.uid, book);
+    const ref = snap.ref;
     if (!snap.exists || snap.data().verificationStatus !== 'pending') fail(409, 'not_pending');
     const now = new Date().toISOString();
     tx.update(ref, { verificationStatus: 'none', updatedAt: now, history: [...(snap.data().history || []).slice(-20), historyItem('withdrawn', actor)] });
@@ -152,8 +156,8 @@ function flagsFor(p, history, loanReturned) {
   const sameDay = history.filter((h) => Math.abs(new Date(h.requestedAt || 0).getTime() - at) < DAY);
   if (sameDay.length > 5) flags.push('many_requests_24h');
   const review = String(p.review || '').trim().toLowerCase();
-  if (!review) flags.push('no_review');
-  else if (review.length < 40) flags.push('short_review');
+  if (!review && p.method !== 'interview') flags.push('no_review');
+  if (review && review.length < 40) flags.push('short_review');
   if (review && history.some((h) => h.id !== p.id && String(h.review || '').trim().toLowerCase() === review)) flags.push('duplicate_review');
   if (p.startedAt && at - new Date(p.startedAt).getTime() < 3600 * 1000 && !loanReturned) flags.push('finished_too_fast');
   if (loanReturned) flags.push('loan_returned');
@@ -199,6 +203,7 @@ export async function verificationQueue() {
 
 // Confirms inside a transaction. Shared by the queue and the manual confirmation.
 async function confirmInTx(tx, actor, ref, progress, { reviewAccepted, note, method }) {
+  await assertSchoolReader(progress.uid);
   const [school, rules] = await Promise.all([getSchool(tx), getRules(tx)]);
   const pSnap = await tx.get(coll('profiles').doc(progress.uid));
   const spSnap = await tx.get(coll('student_points').doc(progress.uid));
@@ -246,11 +251,23 @@ export async function confirmReading(actor, progressId, body) {
     const progress = snap.data();
     assertNotSelf(actor, progress.uid);
     if (progress.verificationStatus !== 'pending') fail(409, 'already_decided');
-    return confirmInTx(tx, actor, ref, progress, { reviewAccepted: bool(body.reviewAccepted), note, method: progress.method });
+    const book = resolveTrackable(progress.bookId, progress.hundredId);
+    const bank = await interviewMaterial(book, tx);
+    const linked = progress.method === 'interview' ? await linkedInterview(tx, progress, ref.id) : null;
+    if (progress.method === 'interview' && !linked) fail(409, 'interview_expired');
+    if (bank && !linked) fail(409, 'interview_required');
+    if (linked && (!['passed', 'needs_review'].includes(linked.attempt.status) || linked.attempt.librarianDecision)) {
+      fail(409, 'already_decided');
+    }
+    const result = await confirmInTx(tx, actor, ref, progress, {
+      reviewAccepted: !linked && bool(body.reviewAccepted), note, method: progress.method,
+    });
+    if (linked) tx.update(linked.ref, { librarianDecision: 'confirmed', decisionAt: new Date().toISOString(), decisionBy: actor.uid });
+    return result;
   });
 }
 
-export async function rejectReading(actor, progressId, body) {
+export async function rejectReading(actor, progressId, body, { retry = false } = {}) {
   const ref = coll('reading_progress').doc(idParam(progressId, 'progressId'));
   const note = str(body.note, { min: 3, max: 500, required: true, field: 'note' });
   return db().runTransaction(async (tx) => {
@@ -259,6 +276,8 @@ export async function rejectReading(actor, progressId, body) {
     const progress = snap.data();
     assertNotSelf(actor, progress.uid);
     if (progress.verificationStatus !== 'pending') fail(409, 'already_decided');
+    if (retry && progress.method !== 'interview') fail(409, 'bad_transition');
+    const linked = progress.method === 'interview' ? await linkedInterview(tx, progress, ref.id) : null;
     const now = new Date().toISOString();
     const after = {
       verificationStatus: 'rejected',
@@ -270,8 +289,10 @@ export async function rejectReading(actor, progressId, body) {
       history: [...(progress.history || []).slice(-20), historyItem('rejected', actor, note)],
     };
     tx.update(ref, after);
+    if (linked) tx.update(linked.ref, { librarianDecision: retry ? 'retry' : 'rejected', decisionAt: now, decisionBy: actor.uid, decisionNote: note });
+    if (retry) allowInterviewRetry(tx, progress);
     tx.set(coll('reading_events').doc(), event('rejected', actor.uid, progress));
-    audit(tx, actor, 'reading_rejected', 'reading_progress', ref.id, { verificationStatus: 'pending' }, { verificationStatus: 'rejected' }, note);
+    audit(tx, actor, retry ? 'reading_interview_retry' : 'reading_rejected', 'reading_progress', ref.id, { verificationStatus: 'pending' }, { verificationStatus: 'rejected' }, note);
     return { id: ref.id, verificationStatus: 'rejected' };
   });
 }
@@ -282,15 +303,17 @@ export async function manualConfirm(actor, body) {
   assertNotSelf(actor, uid);
   const note = str(body.note, { min: 3, max: 500, required: true, field: 'note' });
   const book = bookOf(body);
-  const ref = coll('reading_progress').doc(`${uid}__${book.bookId}`);
   return db().runTransaction(async (tx) => {
+    if (await interviewMaterial(book, tx)) fail(409, 'interview_required');
     const pSnap = await tx.get(coll('profiles').doc(uid));
     if (!pSnap.exists) fail(404, 'student_not_found');
     const profile = pSnap.data();
     if (profile.emailVerified === false) fail(409, 'student_email_not_verified');
-    const snap = await tx.get(ref);
+    const snap = await readingProgress(tx, uid, book);
+    const ref = snap.ref;
     const cur = snap.exists ? snap.data() : null;
     if (cur?.verificationStatus === 'confirmed') fail(409, 'already_decided');
+    if (cur?.method === 'interview') fail(409, 'interview_required');
     const now = new Date().toISOString();
     const progress = {
       ...(cur || {}),

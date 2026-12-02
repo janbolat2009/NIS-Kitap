@@ -9,7 +9,8 @@
     }
   },
   "crons": [
-    { "path": "/api/v2/cron/expire", "schedule": "15 0 * * *" }
+    { "path": "/api/v2/cron/expire", "schedule": "15 0 * * *" },
+    { "path": "/api/v2/cron/library-mail", "schedule": "15 8 * * *" }
   ],
   "headers": [
     {

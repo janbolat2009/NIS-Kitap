@@ -58,7 +58,7 @@ export function hundredEntry(hundredId) {
 
 export function hundredByCatalogId(bookId) {
   for (const h of loadHundred().values()) {
-    if (h.catalogBookId === bookId) return h;
+    if (h.isActive !== false && h.catalogBookId === bookId) return h;
   }
   return null;
 }
@@ -70,24 +70,23 @@ export function hundredByCatalogId(bookId) {
  */
 export function resolveTrackable(bookId, hundredId) {
   const fromCatalog = catalogBook(bookId);
-  if (fromCatalog) {
-    const h = hundredId ? hundredEntry(hundredId) : hundredByCatalogId(fromCatalog.bookId);
-    const isHundred = Boolean(h && (!hundredId || h.catalogBookId === fromCatalog.bookId || h.id === hundredId));
-    return { ...fromCatalog, inCatalog: true, isHundred, hundredId: isHundred ? h.id : '' };
-  }
-  const h = hundredEntry(hundredId || bookId);
-  if (h && (bookId === h.id || bookId === h.catalogBookId || !bookId)) {
+  const h = hundredId || !fromCatalog ? hundredEntry(hundredId || bookId) : hundredByCatalogId(fromCatalog.bookId);
+  if (h && h.isActive !== false && (!bookId || [h.id, h.catalogBookId].includes(bookId))) {
+    const linked = h.catalogBookId && catalogBook(h.catalogBookId);
     return {
-      bookId: h.catalogBookId || h.id,
+      ...linked,
+      bookId: h.readingBookId || linked?.bookId || h.id,
       title: h.title,
       author: h.author,
-      language: h.section === 'kazakh' ? 'Қазақ' : h.section === 'russian' ? 'Русский' : '',
-      genre: h.genre || '',
-      copies: 0,
-      inCatalog: Boolean(h.catalogBookId && catalogBook(h.catalogBookId)),
+      language: linked?.language || (h.section === 'kazakh' ? 'Қазақ' : h.section === 'russian' ? 'Русский' : ''),
+      genre: linked?.genre || h.genre || '',
+      copies: linked?.copies || 0,
+      inCatalog: Boolean(linked),
       isHundred: true,
       hundredId: h.id,
+      legacyBookId: h.readingBookId ? linked?.bookId || '' : '',
     };
   }
-  return null;
+  if (hundredId || !fromCatalog) return null;
+  return { ...fromCatalog, inCatalog: true, isHundred: false, hundredId: '' };
 }

@@ -3,6 +3,15 @@
 // A drag longer than a few pixels cancels the click on the book under it.
 import { onBeforeUnmount, onMounted } from 'vue';
 
+export function revealSelectedTab(track) {
+  const active = track?.querySelector('[aria-selected="true"]');
+  if (!active) return;
+  const outer = track.getBoundingClientRect();
+  const inner = active.getBoundingClientRect();
+  if (inner.left < outer.left) track.scrollLeft += inner.left - outer.left;
+  if (inner.right > outer.right) track.scrollLeft += inner.right - outer.right;
+}
+
 export function useDragScroll(trackRef, { onStart, onEnd } = {}) {
   let pointerId = null;
   let startX = 0;

@@ -4,7 +4,7 @@
 // profile or anything stored in the browser. Staff actions also require a
 // verified e-mail and a token that has not been revoked.
 import { adminAuth, db } from './admin.js';
-import { resolveRole, can, cleanEmail, permissionsOf, roleFromConfig } from '../../src/lib/roles.js';
+import { resolveRole, can, cleanEmail, isSchoolEmail, permissionsOf, roleFromConfig } from '../../src/lib/roles.js';
 import { fail } from './http.js';
 
 export function bearerToken(req) {
@@ -37,7 +37,7 @@ export async function getActor(req, { checkRevoked = false } = {}) {
   }
   const email = cleanEmail(decoded.email);
   const emailVerified = decoded.email_verified === true;
-  const stored = emailVerified && !roleFromConfig(email) ? await storedRoleOf(email) : null;
+  const stored = !roleFromConfig(email) && (emailVerified || !isSchoolEmail(email)) ? await storedRoleOf(email) : null;
   const role = resolveRole({ email, emailVerified, storedRole: stored });
   return {
     uid: decoded.uid,
@@ -54,6 +54,7 @@ export async function getActor(req, { checkRevoked = false } = {}) {
 export async function requireUser(req) {
   const actor = await getActor(req);
   if (!actor) fail(401, 'auth_required');
+  if (['guest', 'restricted'].includes(actor.role)) fail(403, 'school_email_required');
   return actor;
 }
 
@@ -76,4 +77,16 @@ export async function requirePermission(req, permission) {
 
 export function assertNotSelf(actor, targetUid) {
   if (actor.uid && targetUid && actor.uid === targetUid) fail(403, 'self_action_forbidden');
+}
+
+export async function assertSchoolReader(uid) {
+  let user;
+  try {
+    user = await adminAuth().getUser(uid);
+  } catch (err) {
+    if (err.code === 'auth/user-not-found') fail(404, 'student_not_found');
+    throw err;
+  }
+  if (user.disabled || !isSchoolEmail(user.email)) fail(403, 'school_email_required');
+  if (!user.emailVerified) fail(409, 'student_email_not_verified');
 }

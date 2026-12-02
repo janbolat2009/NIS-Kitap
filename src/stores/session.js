@@ -7,6 +7,8 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '@/firebase';
 import { resolveRole, can, cleanEmail } from '@/lib/roles';
 import { api } from '@/services/api';
+import { t } from '@/i18n';
+import { toast } from '@/stores/ui';
 
 export const session = reactive({
   ready: false,
@@ -39,9 +41,11 @@ function clearLegacyStorage() {
 }
 
 export async function refreshMe() {
-  if (!auth.currentUser) return null;
+  const user = auth.currentUser;
+  if (!user) return null;
   try {
     const me = await api('me');
+    if (auth.currentUser !== user) return null;
     Object.assign(session, {
       role: me.role,
       permissions: me.permissions || [],
@@ -54,12 +58,28 @@ export async function refreshMe() {
     if (me.profile?.firstName) session.name = [me.profile.firstName, me.profile.lastName].filter(Boolean).join(' ');
     return me;
   } catch (err) {
+    if (auth.currentUser !== user) return null;
     // Server unavailable: show the account, but no staff tools (the server would refuse anyway).
     if (err?.code === 'server_not_configured' || err?.code === 'network_error') session.serverOk = false;
-    session.role = resolveRole({ email: session.email, emailVerified: session.emailVerified });
+    session.role = err?.code === 'school_email_required' ? 'restricted'
+      : resolveRole({ email: user.email, emailVerified: user.emailVerified });
     session.permissions = [];
+    session.profile = null;
+    session.needsClass = false;
     return null;
   }
+}
+
+export async function refreshVerifiedEmail() {
+  const user = auth.currentUser;
+  if (!user) return false;
+  await user.reload();
+  await user.getIdToken(true);
+  if (auth.currentUser !== user) return false;
+  session.emailVerified = user.emailVerified;
+  await refreshMe();
+  if (user.emailVerified && session.role !== 'restricted') await saveAccount(user);
+  return user.emailVerified;
 }
 
 async function saveAccount(user) {
@@ -96,12 +116,24 @@ export function startSession() {
         avatar: user.photoURL || '',
         emailVerified: Boolean(user.emailVerified),
         role: resolveRole({ email, emailVerified: user.emailVerified }),
+        permissions: [], profile: null, needsClass: false, serverOk: true,
       });
-      saveAccount(user);
-      await refreshMe();
+      if (new URLSearchParams(location.search).get('emailVerification') === '1') {
+        await refreshVerifiedEmail().catch(() => refreshMe());
+      } else {
+        await refreshMe();
+        if (session.emailVerified && session.role !== 'restricted') await saveAccount(user);
+      }
+      if (auth.currentUser !== user) return;
+      if (session.role === 'restricted') {
+        clearLegacyStorage();
+        toast(t('authx.schoolEmail'), { type: 'error' });
+      }
       try {
-        localStorage.setItem('user', JSON.stringify({ email, name: session.name, avatar: session.avatar }));
-        localStorage.setItem('isLoggedIn', 'true');
+        if (session.role !== 'restricted') {
+          localStorage.setItem('user', JSON.stringify({ email, name: session.name, avatar: session.avatar }));
+          localStorage.setItem('isLoggedIn', 'true');
+        }
       } catch {
         // storage unavailable
       }

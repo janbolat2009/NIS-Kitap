@@ -78,6 +78,13 @@ const books = ROWS.map(([order, section, grade, title, author, genre, titleAlt])
 const ids = new Set(books.map((b) => b.id));
 if (ids.size !== 100 || books.length !== 100) throw new Error('The list must contain exactly 100 unique entries');
 
+const linkedCatalogIds = new Set();
+for (const entry of books) {
+  if (!entry.catalogBookId) continue;
+  if (linkedCatalogIds.has(entry.catalogBookId)) entry.readingBookId = entry.id;
+  linkedCatalogIds.add(entry.catalogBookId);
+}
+
 const out = {
   source: SOURCE.document,
   projectTitle: SOURCE.projectTitle,

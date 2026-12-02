@@ -3,11 +3,11 @@
 // where the server checks the user, the role and the rules.
 // onSnapshot keeps the reading list and reservations in sync between devices.
 import {
-  collection, doc, getDoc, getDocs, onSnapshot, query, where, setDoc, deleteDoc, addDoc,
+  collection, doc, getDoc, getDocs, getDocsFromServer, onSnapshot, query, where, setDoc, deleteDoc, addDoc,
 } from 'firebase/firestore';
 import { db } from '@/firebaseDb';
 import { session } from '@/stores/session';
-import { post } from '@/services/api';
+import { get, post } from '@/services/api';
 import { getBookId } from '@/lib/bookId';
 import { availability, normalizeStatus } from '@/lib/loans';
 import { isValidCertificateNumber } from '@/lib/workflow';
@@ -15,21 +15,24 @@ import { isValidCertificateNumber } from '@/lib/workflow';
 // ---------- 100 kitap list ----------
 export { loadHundredBooks } from '@/services/hundredList';
 
-export function trackId(entry) {
-  return entry.catalogBookId || entry.id;
-}
-
+export { trackId, hundredProgress } from '@/lib/hundredReading';
 // ---------- reading progress ----------
 export function watchMyProgress(callback) {
   if (!session.uid) {
     callback(new Map());
     return () => {};
   }
+  const uid = session.uid;
   return onSnapshot(
-    query(collection(db, 'reading_progress'), where('uid', '==', session.uid)),
+    query(collection(db, 'reading_progress'), where('uid', '==', uid)),
     (snap) => {
       const map = new Map();
-      snap.forEach((d) => map.set(d.data().bookId, { id: d.id, ...d.data() }));
+      const prefix = `${uid}__`;
+      snap.forEach((d) => {
+        const data = d.data();
+        // Collected editions can share data.bookId but have distinct progress document IDs.
+        map.set(d.id.startsWith(prefix) ? d.id.slice(prefix.length) : data.bookId, { id: d.id, ...data });
+      });
       callback(map);
     },
     () => callback(new Map()),
@@ -58,16 +61,30 @@ export async function getAvailability(book) {
 export function watchAvailability(book, callback) {
   const bookId = book.bookId || getBookId(book);
   const fallback = availability({ total: Number(book.copies ?? 0) || 0 });
-  return onSnapshot(doc(db, 'inventory', bookId), (snap) => callback(snap.exists() ? availability(snap.data()) : fallback), () => callback(fallback));
+  let stopLegacy;
+  const stopInventory = onSnapshot(doc(db, 'inventory', bookId), (snap) => {
+    if (snap.exists()) {
+      stopLegacy?.();
+      stopLegacy = undefined;
+      callback(availability(snap.data()));
+    } else if (!stopLegacy) {
+      stopLegacy = onSnapshot(doc(db, 'book_stock', bookId), (old) => {
+        const issued = Number(old.data()?.issued) || 0;
+        callback(availability({ total: Math.max(fallback.total, issued), issued }));
+      }, () => callback(fallback));
+    }
+  }, () => callback(fallback));
+  return () => { stopInventory(); stopLegacy?.(); };
 }
 
-export async function getAvailabilityMany(bookIds) {
+export async function getAvailabilityMany(bookIds, { fresh = false } = {}) {
   const out = new Map();
   const ids = [...new Set(bookIds.filter(Boolean))];
   for (let i = 0; i < ids.length; i += 30) {
     const chunk = ids.slice(i, i + 30);
     try {
-      const snap = await getDocs(query(collection(db, 'inventory'), where('bookId', 'in', chunk)));
+      const read = fresh ? getDocsFromServer : getDocs;
+      const snap = await read(query(collection(db, 'inventory'), where('bookId', 'in', chunk)));
       snap.forEach((d) => out.set(d.id, availability(d.data())));
     } catch {
       // counts unknown → the caller falls back to catalog copies
@@ -82,6 +99,13 @@ function requestKey() {
 }
 export const reserveBook = (bookId) => post('reservations', { bookId, requestKey: requestKey() });
 export const cancelReservation = (id) => post(`reservations/${encodeURIComponent(id)}/cancel`);
+export const getBookWaitlist = (id) => get(`waitlist/${encodeURIComponent(id)}`);
+export const getMyWaitlist = (bookId) => get('me/waitlist', { bookId });
+export const createWaitlistKey = requestKey;
+export const joinBookWaitlist = (id, key) => post(`waitlist/${encodeURIComponent(id)}/join`, { requestKey: key });
+export const respondToWaitlist = (ticket, accept) => post(
+  `waitlist/${encodeURIComponent(ticket.bookId)}/${accept ? 'accept' : 'leave'}`, { ticketId: ticket.ticketId },
+);
 
 export function watchMyReservations(callback) {
   if (!session.uid) {

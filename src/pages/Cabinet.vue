@@ -12,12 +12,21 @@
       </div>
     </header>
 
-    <p v-if="!session.emailVerified" class="notice notice-warning verify">
+    <div v-if="session.role === 'restricted'" class="notice notice-warning verify">
+      <span>{{ t('authx.schoolEmail') }}</span>
+      <button type="button" class="btn btn-sm btn-secondary" @click="doLogout">{{ t('cabinet.logout') }}</button>
+    </div>
+    <div v-else-if="!session.emailVerified" class="notice notice-warning verify">
       <span>{{ t('cabinet.verifyEmail', { email: session.email }) }}</span>
-      <button type="button" class="btn btn-sm btn-secondary" @click="resendVerify">{{ t('cabinet.resendVerify') }}</button>
-    </p>
+      <div class="verify-actions">
+        <button type="button" class="btn btn-sm btn-secondary" :disabled="verifyBusy" @click="resendVerify">{{ t('cabinet.resendVerify') }}</button>
+        <button type="button" class="btn btn-sm btn-ghost" :disabled="verifyBusy" @click="checkVerification(true)">{{ t('authx.checkVerified') }}</button>
+      </div>
+      <span v-if="verifyStatus" class="verify-result" role="status">{{ verifyStatus }}</span>
+    </div>
 
-    <div class="tabs" role="tablist">
+    <template v-if="session.role !== 'restricted'">
+    <div ref="tabRail" class="tabs" role="tablist">
       <button v-for="tb in tabs" :key="tb" type="button" class="tab" role="tab" :aria-selected="tab === tb" @click="tab = tb">{{ t(`cabinet.${tb}`) }}</button>
     </div>
 
@@ -48,6 +57,8 @@
       </div>
     </section>
 
+    <ReadingPlan v-else-if="tab === 'plan' && session.role === 'student' && session.emailVerified" :progress="progress" :now="now" />
+
     <section v-else-if="tab === 'birge'" class="panel rise-in">
       <p v-if="birgeError" class="notice notice-danger">{{ birgeError }}</p>
       <div v-else-if="!birge" class="skeleton birge-sk" />
@@ -59,6 +70,7 @@
     </section>
 
     <section v-else-if="tab === 'loans'" class="panel rise-in">
+      <WaitlistPanel v-if="session.role === 'student' && session.emailVerified" :refresh-key="loanChanges" />
       <LoanList :items="loans" show-all @cancel="cancel" />
     </section>
 
@@ -123,32 +135,40 @@
     </section>
 
     <ClassOnboarding v-if="showClass" @close="showClass = false" />
+    </template>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch, defineComponent, h } from 'vue';
-import { useRouter, RouterLink } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, ref, watch, defineComponent, h } from 'vue';
+import { useRouter, useRoute, RouterLink } from 'vue-router';
 import LoanCard from '@/components/LoanCard.vue';
 import { t, currentLocale } from '@/i18n';
-import { session, refreshMe, logout } from '@/stores/session';
+import { session, refreshMe, refreshVerifiedEmail, logout } from '@/stores/session';
 import { toast } from '@/stores/ui';
 import { themePref, setTheme } from '@/stores/theme';
 import { actionOf } from '@/lib/points';
 import { displayStatus } from '@/lib/workflow';
-import { post, errorMessage } from '@/services/api';
+import { post, errorMessage, verificationEmailError } from '@/services/api';
 import {
   watchMyReservations, watchMyProgress, cancelReservation, getMyPoints, listMyRewardIssues, listRewardCatalog, claimReward,
 } from '@/services/library';
 import ClassOnboarding from '@/components/ClassOnboarding.vue';
 import BirgeProgress from '@/components/birge/BirgeProgress.vue';
+import ReadingPlan from '@/components/ReadingPlan.vue';
+import WaitlistPanel from '@/components/WaitlistPanel.vue';
+import { revealSelectedTab } from '@/lib/dragScroll';
 import { loadMine as loadBirgeMine } from '@/services/birge';
 
 const router = useRouter();
+const route = useRoute();
 const tabs = computed(() => (session.role === 'student'
-  ? ['overview', 'reading', 'birge', 'loans', 'points', 'rewards', 'settings']
+  ? ['overview', 'reading', 'plan', 'birge', 'loans', 'points', 'rewards', 'settings']
   : ['overview', 'reading', 'loans', 'points', 'rewards', 'settings']));
-const tab = ref('overview');
+const tab = ref(route.query.tab === 'loans' ? 'loans' : 'overview');
+const tabRail = ref(null);
+watch(() => route.query.tab, (value) => { if (value === 'loans') tab.value = 'loans'; });
+watch([tab, tabs], () => revealSelectedTab(tabRail.value), { flush: 'post' });
 // «NIS-пен бірге оқиық»: loaded when the tab is opened.
 const birge = ref(null);
 const birgeError = ref('');
@@ -161,11 +181,14 @@ watch(tab, async (v) => {
   }
 });
 const loans = ref([]);
+const loanChanges = computed(() => loans.value.map((loan) => `${loan.id}:${loan.status}`).join('|'));
 const progress = ref(new Map());
 const points = ref({ summary: null, ledger: [] });
 const myRewards = ref([]);
 const rewardCatalog = ref([]);
 const busy = ref(false);
+const verifyBusy = ref(false);
+const verifyStatus = ref('');
 const showClass = ref(false);
 const privacy = ref('short');
 let stops = [];
@@ -235,37 +258,74 @@ async function savePrivacy() {
 }
 
 async function resendVerify() {
+  verifyBusy.value = true;
+  verifyStatus.value = '';
   try {
-    await post('me/verification-email');
-    toast(t('authx.verifySent'));
+    const result = await post('me/verification-email', { locale: currentLocale.value });
+    if (result?.status === 'already_verified') {
+      await refreshVerifiedEmail();
+      toast(t('authx.verified'));
+    } else verifyStatus.value = t(result?.status === 'sent' ? 'authx.verifySent' : 'authx.mailFailed');
   } catch (err) {
-    toast(errorMessage(err, currentLocale.value), { type: 'error' });
+    verifyStatus.value = verificationEmailError(err, currentLocale.value);
+  } finally {
+    verifyBusy.value = false;
   }
 }
+
+async function checkVerification(interactive = false) {
+  if (verifyBusy.value || session.emailVerified || session.role === 'restricted') return;
+  verifyBusy.value = true;
+  try {
+    if (await refreshVerifiedEmail()) toast(t('authx.verified'));
+    else if (interactive) verifyStatus.value = t('authx.stillUnverified');
+  } catch (err) {
+    if (interactive) verifyStatus.value = errorMessage(err, currentLocale.value);
+  } finally {
+    verifyBusy.value = false;
+  }
+}
+
+const onFocus = () => checkVerification();
+onMounted(() => {
+  revealSelectedTab(tabRail.value);
+  window.addEventListener('focus', onFocus);
+  if (router.currentRoute.value.query.emailVerification === '1') checkVerification();
+});
 
 async function doLogout() {
   await logout();
   router.push('/');
 }
 
-watch(() => session.uid, async (uid) => {
+watch(() => [session.uid, session.emailVerified, session.role !== 'restricted'], async ([uid, verified, admitted]) => {
   stops.forEach((s) => s());
   stops = [];
-  if (!uid) return;
+  loans.value = [];
+  progress.value = new Map();
+  points.value = { summary: null, ledger: [] };
+  myRewards.value = [];
+  if (!uid || !verified || !admitted) return;
   privacy.value = session.profile?.privacyMode || 'short';
   stops.push(watchMyReservations((l) => { loans.value = l; }));
   stops.push(watchMyProgress((m) => { progress.value = m; }));
   const [pts, mine, cat] = await Promise.all([getMyPoints(), listMyRewardIssues().catch(() => []), listRewardCatalog().catch(() => [])]);
+  if (session.uid !== uid || !session.emailVerified || session.role === 'restricted') return;
   points.value = pts;
   myRewards.value = mine;
   rewardCatalog.value = cat;
 }, { immediate: true });
-onBeforeUnmount(() => stops.forEach((s) => s()));
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', onFocus);
+  stops.forEach((s) => s());
+});
 </script>
 
 <style scoped>
 .who { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--text-2); }
 .verify { justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.verify-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.verify-result { flex-basis: 100%; }
 .tabs { margin-bottom: 24px; }
 .birge-sk { height: 220px; border-radius: var(--r-lg); }
 .panel { display: flex; flex-direction: column; gap: 20px; }

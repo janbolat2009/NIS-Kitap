@@ -28,7 +28,9 @@
         <h2 class="section-title">Почта</h2>
         <p :class="s.mail.configured ? 'ok' : 'bad'">{{ s.mail.configured ? 'Отправка настроена' : 'Отправка не настроена' }}</p>
         <p class="small">Отправитель: <b>{{ s.mail.from || '—' }}</b><span v-if="s.mail.replyTo"> · ответы на {{ s.mail.replyTo }}</span></p>
-        <p class="small">Сервер SMTP: {{ s.mail.host || '—' }} · вход {{ s.mail.verified ? 'проверен' : s.mail.error ? `ошибка: ${s.mail.error}` : 'не проверялся' }}</p>
+        <p class="small">SMTP: {{ s.mail.host || '—' }}<span v-if="s.mail.port"> · {{ s.mail.port }}</span> · {{ s.mail.verified ? t('authx.smtpVerified') : s.mail.error ? t('authx.smtpFailed') : '—' }}</p>
+        <p v-if="s.mail.returnUrl" class="small">{{ t('authx.returnUrl') }} {{ s.mail.returnUrl }}</p>
+        <p v-if="s.mail.verification24h" class="small">{{ t('authx.mailStats', s.mail.verification24h) }}<span v-if="s.mail.verification24h.capped"> · {{ t('authx.mailStatsCapped') }}</span></p>
         <ul v-if="s.mail.problems.length" class="small warn"><li v-for="p in s.mail.problems" :key="p">{{ p }}</li></ul>
         <p class="hint">Письма уходят только от учётной записи SMTP_USER. Другой адрес отправителя используется, только если MAIL_FROM_VERIFIED=true (домен подтверждён у почтового сервиса).</p>
         <button type="button" class="btn btn-secondary btn-sm" @click="checkMail">Проверить подключение</button>
@@ -72,6 +74,7 @@
 </template>
 
 <script setup>
+import { t } from '@/i18n';
 import { onMounted, reactive, ref } from 'vue';
 import { session } from '@/stores/session';
 import { toast } from '@/stores/ui';
@@ -112,7 +115,7 @@ async function wrap(fn, msg) {
 }
 const saveRules = () => wrap(() => post('admin/settings/points', { ...rules, milestones: milestones.value.split(/[,\s]+/).map(Number).filter(Boolean) }), 'Правила сохранены');
 const saveSchool = () => wrap(() => post('admin/settings/school', { ...school, pickupPlaces: places.value.split('\n').map((x) => x.trim()).filter(Boolean) }), 'Настройки сохранены');
-const checkMail = () => wrap(async () => { s.value.mail = await get('admin/mail/status'); }, 'Проверено');
+const checkMail = () => wrap(async () => { s.value.mail = await get('admin/mail/status'); }, t('authx.smtpChecked'));
 const setRole = (email, role) => wrap(() => post('admin/roles', { email, role }), 'Роль обновлена');
 async function addStaff() {
   const email = newEmail.value.trim().toLowerCase();

@@ -8,7 +8,7 @@
 import { db, FieldValue } from '../admin.js';
 import { fail, str, int, id as idParam } from '../http.js';
 import { audit } from '../audit.js';
-import { assertNotSelf } from '../auth.js';
+import { assertNotSelf, assertSchoolReader } from '../auth.js';
 import { getSchool, getRules } from '../settings.js';
 import {
   aggregateKey, actionOf, reversalEntry, periodKeys,
@@ -145,6 +145,7 @@ export async function onlyNew(tx, entries) {
 export async function manualAdjust(actor, body) {
   const uid = idParam(body.uid, 'uid');
   assertNotSelf(actor, uid);
+  await assertSchoolReader(uid);
   const reason = str(body.reason, { min: 5, max: 300, required: true, field: 'reason' });
   const [school, rules] = await Promise.all([getSchool(), getRules()]);
   const points = int(body.points, { min: -rules.maxManualPoints, max: rules.maxManualPoints, field: 'points' });

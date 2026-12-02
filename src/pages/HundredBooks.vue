@@ -91,7 +91,7 @@ import { session } from '@/stores/session';
 import { openLogin } from '@/stores/ui';
 import { displayStatus } from '@/lib/workflow';
 import { normalizeBookSearch } from '@/lib/bookSearch';
-import { loadHundredBooks, trackId, watchMyProgress, getAvailabilityMany } from '@/services/library';
+import { loadHundredBooks, hundredProgress, watchMyProgress, getAvailabilityMany } from '@/services/library';
 
 const router = useRouter();
 const entries = ref([]);
@@ -109,7 +109,7 @@ let unwatch = () => {};
 let openTimer = 0;
 
 const grades = computed(() => [...new Set(entries.value.map((e) => e.grade))].sort((a, b) => a - b));
-const progressOf = (e) => progress.value.get(trackId(e)) || null;
+const progressOf = (e) => hundredProgress(progress.value, e);
 const stateOf = (e) => displayStatus(progressOf(e));
 
 function availOf(e) {

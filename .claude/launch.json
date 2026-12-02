@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api-emulator",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["--env-file=.env.emulator", "scripts/dev-api.mjs"],
+      "port": 3001
+    },
+    {
+      "name": "web-emulator",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "--mode", "emulator", "--port", "5173", "--strictPort"],
+      "port": 5173
+    }
+  ]
+}

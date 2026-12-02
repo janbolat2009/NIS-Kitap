@@ -16,7 +16,7 @@
             <p v-if="hundred" class="badge badge-warm">{{ t('book.hundredBadge') }}</p>
             <h1 class="title">{{ book.title }}</h1>
             <p class="author">{{ book.author }}</p>
-            <a v-if="av && (av.available > 0 || myLoan)" href="#reserve" class="reserve-jump">{{ myLoan ? t('loan.code') : t('loan.reserve') }} ↓</a>
+            <a v-if="av && (av.total > 0 || myLoan)" href="#reserve" class="reserve-jump">{{ myLoan ? t('loan.code') : t(showWaitlist ? 'waitlist.join' : 'loan.reserve') }} ↓</a>
           </div>
           <BookCover :book="book" size="large" class="detail-cover" />
           <dl class="meta">
@@ -40,6 +40,7 @@
               <div><dt>{{ t('loan.held') }}</dt><dd class="tabular">{{ av.held }}</dd></div>
               <div><dt>{{ t('loan.issuedCount') }}</dt><dd class="tabular">{{ av.issued }}</dd></div>
             </dl>
+            <p v-if="queue?.waiting || queue?.offered" class="hint" role="status">{{ t('waitlist.summary', queue) }}</p>
 
             <div v-if="myLoan" class="loan" :class="`is-${myLoan.status}`">
               <div class="loan-head"><span class="badge badge-info">{{ t(`loan.${myLoan.status}`) }}</span><span class="muted">{{ t('loan.code') }}: <b class="tabular">{{ myLoan.code }}</b></span></div>
@@ -48,13 +49,20 @@
               <p v-if="myLoan.dueDate && myLoan.status === 'issued'" class="loan-line">{{ t('loan.due') }}: {{ fmtDate(myLoan.dueDate) }}</p>
               <button v-if="['requested', 'ready'].includes(myLoan.status)" type="button" class="btn btn-danger btn-sm" :disabled="busy" @click="cancel">{{ t('loan.cancel') }}</button>
             </div>
+            <div v-else-if="ticket" class="loan">
+              <p>{{ t(ticket.status === 'offered' ? 'waitlist.offered' : 'waitlist.waiting') }}</p>
+              <p v-if="ticket.status === 'waiting' && ticket.position" class="muted">{{ t('waitlist.approx', { n: ticket.position }) }}</p>
+              <router-link :to="{ path: '/profile', query: { tab: 'loans' } }" class="btn btn-secondary">{{ t('waitlist.openCabinet') }}</router-link>
+            </div>
             <template v-else-if="av">
-              <button type="button" class="btn btn-primary btn-lg reserve-btn" :class="{ done: justReserved }" :disabled="busy || av.available < 1" @click="reserve">
+              <button v-if="showWaitlist && (!session.uid || ['student', 'unverified'].includes(session.role))" type="button"
+                class="btn btn-primary btn-lg reserve-btn" :disabled="busy" @click="join">{{ t('waitlist.join') }}</button>
+              <button v-else type="button" class="btn btn-primary btn-lg reserve-btn" :class="{ done: justReserved }" :disabled="busy || av.available < 1 || showWaitlist" @click="reserve">
                 <span v-if="busy" class="spinner" />
                 <svg v-else-if="justReserved" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4"><path class="check" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                <span>{{ av.available < 1 ? t('loan.none') : t('loan.reserve') }}</span>
+                <span>{{ !av.available || showWaitlist ? t('loan.none') : t('loan.reserve') }}</span>
               </button>
-              <p class="hint">{{ t('loan.holdNote', { hours: holdHours }) }}</p>
+              <p class="hint">{{ showWaitlist ? t('waitlist.rule') : t('loan.holdNote', { hours: holdHours }) }}</p>
             </template>
           </section>
 
@@ -118,7 +126,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BookCover from '@/components/BookCover.vue';
 import BookCard from '@/components/BookCard.vue';
@@ -134,6 +142,7 @@ import { getSchoolSettings } from '@/services/schoolService';
 import {
   watchAvailability, watchMyReservations, watchMyProgress, reserveBook, cancelReservation, setReadingStatus,
   listPublishedReviews, getMyReview, saveReview, deleteReview, loadHundredBooks, logView,
+  getBookWaitlist, getMyWaitlist, joinBookWaitlist, createWaitlistKey, hundredProgress,
 } from '@/services/library';
 
 const route = useRoute();
@@ -145,6 +154,10 @@ function goBack() {
 const book = ref(null);
 const loading = ref(true);
 const av = ref(null);
+const queue = ref(null);
+const ticket = ref(null);
+let queueRequest = 0;
+let joinKey = '';
 const loans = ref([]);
 const progressMap = ref(new Map());
 const hundred = ref(null);
@@ -160,13 +173,15 @@ const holdHours = ref(48);
 const catalog = shallowRef([]);
 const similar = computed(() => (book.value ? similarBooks(book.value, catalog.value, { normalizeLanguage }) : []));
 let stops = [];
+let stopReader = () => {};
 
 const bookId = computed(() => (book.value ? getBookId(book.value) : ''));
 const genre = computed(() => (Array.isArray(book.value?.genre) ? book.value.genre.join(', ') : book.value?.genre || ''));
-const progress = computed(() => progressMap.value.get(bookId.value) || null);
+const progress = computed(() => hundred.value ? hundredProgress(progressMap.value, hundred.value) : progressMap.value.get(bookId.value) || null);
 const displayState = computed(() => displayStatus(progress.value));
 const locked = computed(() => ['pending', 'confirmed'].includes(progress.value?.verificationStatus));
 const myLoan = computed(() => loans.value.find((l) => l.bookId === bookId.value && ['requested', 'ready', 'issued'].includes(l.status)) || null);
+const showWaitlist = computed(() => av.value?.total > 0 && (!av.value.available || queue.value?.waiting > 0));
 const avgRating = computed(() => (reviews.value.length ? (reviews.value.reduce((s, r) => s + r.rating, 0) / reviews.value.length).toFixed(1) : ''));
 
 const locale = () => ({ kz: 'kk-KZ', en: 'en-GB' }[currentLocale.value] || 'ru-RU');
@@ -189,10 +204,38 @@ async function reserve() {
     justReserved.value = true;
     toast(`${t('loan.reserved')} · ${t('loan.code')}: ${r.code}`, { timeout: 6000 });
   } catch (err) {
+    if (err.data?.availability) av.value = err.data.availability;
+    if (['no_copies', 'waitlist_priority', 'waitlist_offer'].includes(err.code)) await refreshWaitlist();
     toast(errorMessage(err, currentLocale.value), { type: 'error' });
   } finally {
     busy.value = false;
   }
+}
+
+async function refreshWaitlist() {
+  const id = bookId.value;
+  if (!id) return;
+  const request = ++queueRequest;
+  const result = await Promise.allSettled([
+    getBookWaitlist(id), session.uid && session.emailVerified && session.role === 'student' ? getMyWaitlist(id) : Promise.resolve([]),
+  ]);
+  if (request !== queueRequest || id !== bookId.value) return;
+  if (result[0].status === 'fulfilled') queue.value = result[0].value;
+  if (result[1].status === 'fulfilled') ticket.value = result[1].value[0] || null;
+}
+
+async function join() {
+  if (!needUser()) return;
+  busy.value = true;
+  joinKey ||= createWaitlistKey();
+  try {
+    ticket.value = await joinBookWaitlist(bookId.value, joinKey);
+    joinKey = '';
+    await refreshWaitlist();
+  } catch (err) {
+    toast(errorMessage(err, currentLocale.value), { type: 'error' });
+    await refreshWaitlist();
+  } finally { busy.value = false; }
 }
 
 async function cancel() {
@@ -259,7 +302,11 @@ async function load() {
   stops.forEach((s) => s());
   stops = [];
   loading.value = true;
+  hundred.value = null;
   av.value = null;
+  queue.value = null;
+  ticket.value = null;
+  joinKey = '';
   justReserved.value = false;
   try {
     book.value = await getBookByTitle(route.params.title);
@@ -278,13 +325,33 @@ async function load() {
 }
 
 watch(() => route.params.title, load, { immediate: true });
-watch(() => [session.uid, bookId.value], async () => {
+watch(() => [session.uid, session.emailVerified, bookId.value], async () => {
+  stopReader();
+  queueRequest++;
+  ticket.value = null;
+  loans.value = [];
+  progressMap.value = new Map();
   if (!bookId.value) return;
-  stops.push(watchMyReservations((l) => { loans.value = l; }));
-  stops.push(watchMyProgress((m) => { progressMap.value = m; }));
-  myReview.value = await getMyReview(bookId.value);
+  const stopLoans = watchMyReservations((l) => { loans.value = l; });
+  const stopProgress = watchMyProgress((m) => { progressMap.value = m; });
+  stopReader = () => { stopLoans(); stopProgress(); };
+  const current = bookId.value;
+  const [review] = await Promise.all([getMyReview(current), refreshWaitlist()]);
+  if (current === bookId.value) myReview.value = review;
 }, { immediate: true });
-onBeforeUnmount(() => stops.forEach((s) => s()));
+watch(av, () => { if (av.value) refreshWaitlist(); });
+const refreshOnReturn = () => { if (ticket.value || showWaitlist.value) refreshWaitlist(); };
+let refreshTimer;
+onMounted(() => {
+  window.addEventListener('focus', refreshOnReturn);
+  refreshTimer = setInterval(() => { if (!document.hidden && ticket.value) refreshWaitlist(); }, 60_000);
+});
+onBeforeUnmount(() => {
+  stops.forEach((stop) => stop());
+  stopReader();
+  window.removeEventListener('focus', refreshOnReturn);
+  clearInterval(refreshTimer);
+});
 </script>
 
 <style scoped>

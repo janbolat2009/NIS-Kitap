@@ -38,6 +38,7 @@ const routes = [
       { path: 'classes', name: 'AdminClasses', component: () => import('@/pages/admin/Classes.vue'), meta: { any: ['classes.manage', 'students.view'] } },
       { path: 'birge', name: 'AdminBirge', component: () => import('@/pages/admin/Birge.vue'), meta: { any: ['birge.view', 'birge.manage', 'loans.manage'] } },
       { path: 'reports', name: 'AdminReports', component: () => import('@/pages/admin/Reports.vue'), meta: { any: ['reports.view', 'audit.view'] } },
+      { path: 'statistics', name: 'LibraryStatistics', component: () => import('@/pages/admin/LibraryStatistics.vue'), meta: { any: ['reports.view'] } },
       { path: 'settings', name: 'AdminSettings', component: () => import('@/pages/admin/Settings.vue'), meta: { any: ['settings.manage', 'roles.manage'] } },
     ],
   },
@@ -81,13 +82,20 @@ const router = createRouter({
 
 // Only decides what to show. Every action is checked again by the server.
 router.beforeEach(async (to) => {
+  if (to.query.auth === 'login' && to.query.cabinetTab === 'loans') {
+    await waitForSession();
+    if (session.uid && session.role !== 'restricted') return { path: '/profile', query: { tab: 'loans' } };
+  }
   if (to.query.auth === 'register' || to.query.auth === 'login') openLogin(to.query.auth);
   const needs = to.matched.some((r) => r.meta.auth || r.meta.staff);
   if (!needs) return true;
   await waitForSession();
   if (!session.uid) {
     openLogin('login');
-    return { path: '/' };
+    if (to.path === '/profile' && to.query.tab === 'loans') return { path: '/', query: { auth: 'login', cabinetTab: 'loans' } };
+    return to.query.emailVerification === '1'
+      ? { path: '/', query: { auth: 'login', emailVerification: '1' } }
+      : { path: '/' };
   }
   const perms = session.permissions || [];
   if (to.matched.some((r) => r.meta.staff) && !perms.length) {

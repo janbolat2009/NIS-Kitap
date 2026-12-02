@@ -1,6 +1,7 @@
 // Client for the server API (/api/v2). Every call carries the Firebase ID token;
 // the server checks the token, the verified e-mail and the role itself.
 import { auth } from '@/firebase';
+import { t } from '@/i18n';
 
 export class ApiError extends Error {
   constructor(status, code, data = {}) {
@@ -174,6 +175,24 @@ const MESSAGES = {
 
 export function errorMessage(err, locale = 'ru') {
   let code = err?.code || 'internal_error';
+  if (code === 'school_email_required') return t('authx.schoolEmail');
+  if (code === 'pickup_incomplete') return t('pickup.incomplete');
+  const libraryKey = {
+    waitlist_no_fund: 'waitlist.noFund', waitlist_now_available: 'waitlist.nowAvailable', waitlist_priority: 'waitlist.priority',
+    waitlist_offer: 'waitlist.ownOffer', waitlist_expired: 'waitlist.expired', waitlist_full: 'waitlist.full', hold_expired: 'waitlist.holdExpired',
+    waitlist_paused: 'waitlist.paused',
+    reading_plan_month_changed: 'readingPlan.monthChanged', description_revision_changed: 'descriptions.revisionChanged',
+    description_language_required: 'descriptions.languageRequired', description_bad_url: 'descriptions.badUrl', library_report_period: 'libraryStat.badPeriod',
+  }[code];
+  if (libraryKey) return t(libraryKey);
+  const interviewKey = {
+    interview_required: 'required', interview_unavailable: 'unavailable', interview_cooldown: 'cooldown',
+    interview_limit: 'limit', interview_expired: 'expired', interview_busy: 'inProgress',
+    interview_turn: 'turnChanged', interview_pending: 'pending', interview_budget: 'unavailable',
+    invalid_interview_bank: 'invalidBank', interview_bank_active: 'bankActive',
+    interview_contact_details: 'contactDetails',
+  }[code];
+  if (interviewKey) return t(`interview.${interviewKey}`);
   // The server explains why a role was refused (self / fixed in config / other).
   if (code === 'cannot_assign_role') code = `role_${err?.data?.reason || 'other'}`;
   const dict = MESSAGES[locale] || MESSAGES.ru;
@@ -182,4 +201,13 @@ export function errorMessage(err, locale = 'ru') {
   // An unexpected code: say so instead of hiding it behind a generic phrase.
   const base = MESSAGES[locale]?.internal_error || MESSAGES.ru.internal_error;
   return code === 'internal_error' ? base : `${base} (${code})`;
+}
+
+export function verificationEmailError(err, locale) {
+  if (err?.code === 'verification_daily_limit') return t('authx.mailLimit');
+  if (err?.code === 'mail_not_configured' || err?.code === 'too_soon') {
+    if (err.code === 'too_soon' && err.data?.retryAfter) return t('authx.mailRetry', { n: err.data.retryAfter });
+    return errorMessage(err, locale);
+  }
+  return t('authx.mailFailed');
 }

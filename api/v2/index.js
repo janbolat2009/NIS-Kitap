@@ -16,8 +16,20 @@ import {
 import { manualAdjust, reverseEntry, rebuildAggregates } from '../_lib/domain/points.js';
 import {
   createReservation, cancelMine, cancelByStaff, prepare, issue, returnBook, directIssue, expireAll, listReservations, adjustFund, inventoryLog,
+  bookWaitlist, myWaitlist, joinWaitlist, changeWaitlist, expireWaitlistOffers,
 } from '../_lib/domain/loans.js';
-import { notifyReservation, mailStatus, mailConfig, sendMyVerificationEmail } from '../_lib/domain/mail.js';
+import { notifyReservation, pickupMessages, mailStatus, mailConfig, sendMyVerificationEmail } from '../_lib/domain/mail.js';
+import { backfillDueReminders, runLibraryNotices } from '../_lib/domain/libraryNotices.js';
+import { listStaffWaitlist } from '../_lib/domain/waitlist.js';
+import { getSchool } from '../_lib/settings.js';
+import { getMyReadingPlan, saveMyReadingPlan } from '../_lib/domain/readingPlans.js';
+import { publicHundredDescription, getHundredDescription, editHundredDescription } from '../_lib/domain/hundredDescriptions.js';
+import { libraryReport } from '../_lib/domain/libraryReport.js';
+import { getMaterial, saveMaterial } from '../_lib/domain/interviewMaterials.js';
+import { interviewModelConfig } from '../_lib/domain/interviewModel.js';
+import {
+  myInterview, startInterview, answerInterview, staffInterview, studentInterviewHistory, studentInterviewAttempt, purgeReadingInterviews,
+} from '../_lib/domain/readingInterview.js';
 import {
   publicProgram, myProgram, setMyStatus, staffData, staffLoan, fixRecord, saveBook, importOfficial, saveProject, birgeAudit,
 } from '../_lib/domain/birge.js';
@@ -29,6 +41,21 @@ import {
 
 const REWARD_STAFF = ['rewards.manage', 'rewards.issue', 'rewards.approve'];
 
+async function runLibraryCron({ purgeInterviews = false } = {}) {
+  const school = await getSchool();
+  const actions = await Promise.allSettled([
+    expireAll(), expireWaitlistOffers(), backfillDueReminders(school, Date.now()),
+    ...(purgeInterviews ? [purgeReadingInterviews()] : []),
+  ]);
+  const [expired, offers, reminders, interviews] = actions.map((action) => action.status === 'fulfilled' ? action.value : null);
+  const mail = await runLibraryNotices(school);
+  return {
+    ...expired, offers, reminders, mail,
+    ...(purgeInterviews ? { interviewsPurged: interviews } : {}),
+    taskErrors: actions.filter((action) => action.status === 'rejected').length,
+  };
+}
+
 const ROUTES = [
   ['GET', 'health', 'public', async () => ({ ok: true, adminConfigured: adminConfigured(), mailConfigured: mailConfig().configured, version: 2 })],
 
@@ -36,17 +63,28 @@ const ROUTES = [
   ['GET', 'me', 'user', ({ actor }) => getMe(actor)],
   ['POST', 'me/class', 'user', ({ actor, body }) => setMyClass(actor, body)],
   ['POST', 'me/locale', 'user', ({ actor, body }) => setLocale(actor, body)],
-  ['POST', 'me/verification-email', 'user', ({ actor }) => sendMyVerificationEmail(actor)],
+  ['POST', 'me/verification-email', 'user', ({ actor, body }) => sendMyVerificationEmail(actor, body)],
   ['POST', 'me/privacy', 'verified', ({ actor, body }) => setPrivacy(actor, body)],
+  ['GET', 'me/waitlist', 'verified', ({ actor, query }) => myWaitlist(actor, query)],
+  ['GET', 'me/reading-plan', 'verified', ({ actor }) => getMyReadingPlan(actor)],
+  ['POST', 'me/reading-plan', 'verified', ({ actor, body }) => saveMyReadingPlan(actor, body)],
 
   // ---------- reading ----------
   ['POST', 'reading/status', 'verified', ({ actor, body }) => setStatus(actor, body)],
   ['POST', 'reading/verify', 'verified', ({ actor, body }) => requestVerification(actor, body)],
   ['POST', 'reading/withdraw', 'verified', ({ actor, body }) => withdrawRequest(actor, body)],
+  ['GET', 'reading/interview/:id', 'verified', ({ actor, params }) => myInterview(actor, params.id)],
+  ['POST', 'reading/interview/start', 'verified', ({ actor, body }) => startInterview(actor, body)],
+  ['POST', 'reading/interview/:id/answer', 'verified', ({ actor, params, body }) => answerInterview(actor, params.id, body)],
+  ['GET', 'hundred/:id/description', 'public', ({ params, query }) => publicHundredDescription(params.id, query.locale)],
 
   // ---------- reservations ----------
   ['POST', 'reservations', 'verified', ({ actor, body }) => createReservation(actor, body)],
   ['POST', 'reservations/:id/cancel', 'verified', ({ actor, params }) => cancelMine(actor, params.id)],
+  ['GET', 'waitlist/:id', 'public', ({ params }) => adminConfigured() ? bookWaitlist(params.id) : { waiting: 0, offered: 0 }],
+  ['POST', 'waitlist/:id/join', 'verified', ({ actor, params, body }) => joinWaitlist(actor, params.id, body)],
+  ['POST', 'waitlist/:id/leave', 'verified', ({ actor, params, body }) => changeWaitlist(actor, params.id, body, false)],
+  ['POST', 'waitlist/:id/accept', 'verified', ({ actor, params, body }) => changeWaitlist(actor, params.id, body, true)],
 
   // ---------- «NIS-пен бірге оқиық» ----------
   ['GET', 'birge/program', 'public', () => publicProgram()],
@@ -70,10 +108,19 @@ const ROUTES = [
   ['POST', 'admin/reading/manual', 'reading.verify', ({ actor, body }) => manualConfirm(actor, body)],
   ['POST', 'admin/reading/:id/confirm', 'reading.verify', ({ actor, params, body }) => confirmReading(actor, params.id, body)],
   ['POST', 'admin/reading/:id/reject', 'reading.verify', ({ actor, params, body }) => rejectReading(actor, params.id, body)],
+  ['POST', 'admin/reading/:id/retry', 'reading.verify', ({ actor, params, body }) => rejectReading(actor, params.id, body, { retry: true })],
+  ['GET', 'admin/reading/:id/interview', 'reading.verify', ({ actor, params }) => staffInterview(actor, params.id)],
+  ['GET', 'admin/reading/materials/:id', 'reading.verify', ({ params }) => getMaterial(params.id)],
+  ['POST', 'admin/reading/materials/:id', 'reading.verify', ({ actor, params, body }) => saveMaterial(actor, params.id, body, Boolean(interviewModelConfig()))],
+  ['GET', 'admin/hundred/:id/description', 'reading.verify', ({ params }) => getHundredDescription(params.id)],
+  ['POST', 'admin/hundred/:id/description', 'reading.verify', ({ actor, params, body }) => editHundredDescription(actor, params.id, body)],
   ['POST', 'admin/reading/:id/revoke', 'points.adjust', ({ actor, params, body }) => revokeConfirmation(actor, params.id, body)],
   ['GET', 'admin/reservations', 'loans.manage', ({ query }) => listReservations(query)],
+  ['GET', 'admin/waitlist', 'loans.manage', ({ query }) => listStaffWaitlist(query)],
+  ['GET', 'admin/library-statistics', 'reports.view', ({ query }) => libraryReport(query)],
   ['POST', 'admin/reservations/:id/prepare', 'loans.manage', ({ actor, params, body }) => prepare(actor, params.id, body)],
   ['POST', 'admin/reservations/:id/notify', 'notifications.send', ({ actor, params }) => notifyReservation(actor, params.id)],
+  ['GET', 'admin/reservations/:id/pickup-message', ['loans.manage', 'notifications.send'], ({ actor, params }) => pickupMessages(actor, params.id)],
   ['POST', 'admin/reservations/:id/issue', 'loans.manage', ({ actor, params, body }) => issue(actor, params.id, body)],
   ['POST', 'admin/reservations/:id/return', 'loans.manage', ({ actor, params, body }) => returnBook(actor, params.id, body)],
   ['POST', 'admin/reservations/:id/cancel', 'loans.manage', ({ actor, params, body }) => cancelByStaff(actor, params.id, body)],
@@ -87,6 +134,8 @@ const ROUTES = [
   // ---------- students & points ----------
   ['GET', 'admin/students', 'students.view', ({ query }) => listStudents(query)],
   ['GET', 'admin/students/:id', 'students.view', ({ params }) => studentDetail(params.id)],
+  ['GET', 'admin/students/:id/interviews', 'reading.verify', ({ actor, params }) => studentInterviewHistory(actor, params.id)],
+  ['GET', 'admin/students/:id/interviews/:attemptId', 'reading.verify', ({ actor, params }) => studentInterviewAttempt(actor, params.id, params.attemptId)],
   ['POST', 'admin/students/:id/class', 'students.class_change', ({ actor, params, body }) => changeStudentClass(actor, params.id, body)],
   ['POST', 'admin/points/adjust', 'points.adjust', ({ actor, body }) => manualAdjust(actor, body)],
   ['POST', 'admin/points/:id/reverse', 'points.adjust', ({ actor, params, body }) => reverseEntry(actor, params.id, body)],
@@ -108,7 +157,7 @@ const ROUTES = [
   ['POST', 'admin/settings/school', 'settings.manage', ({ actor, body }) => saveSchool(actor, body)],
   ['POST', 'admin/settings/points', 'settings.manage', ({ actor, body }) => saveRules(actor, body)],
   ['GET', 'admin/settings/history', 'settings.manage', () => settingsHistory()],
-  ['GET', 'admin/mail/status', 'settings.manage', () => mailStatus()],
+  ['GET', 'admin/mail/status', 'settings.manage', () => mailStatus({ includeRecent: true })],
   ['GET', 'admin/roles', 'roles.manage', () => listRoles()],
   ['POST', 'admin/roles', 'roles.manage', ({ actor, body }) => assignRole(actor, body)],
   ['GET', 'admin/audit', 'audit.view', ({ query }) => auditLog(query)],
@@ -118,7 +167,8 @@ const ROUTES = [
   ['POST', 'admin/maintenance/rebuild', 'settings.manage', ({ actor, body }) => rebuildAggregates(actor, { dryRun: body.apply !== true })],
 
   // ---------- scheduled ----------
-  ['GET', 'cron/expire', 'cron', () => expireAll()],
+  ['GET', 'cron/expire', 'cron', () => runLibraryCron({ purgeInterviews: true })],
+  ['GET', 'cron/library-mail', 'cron', () => runLibraryCron()],
 ];
 
 function match(pattern, path) {
@@ -199,7 +249,8 @@ export default async function handler(req, res) {
       send(res, 503, { ok: false, error: 'busy_try_again' });
       return;
     }
-    console.error('[api/v2]', req.method, path, err?.code || '', err?.message || err);
+    const code = typeof err?.code === 'number' || /^[a-z0-9_-]{1,60}$/i.test(String(err?.code || '')) ? err.code : 'unexpected';
+    console.error('[api/v2]', req.method, found?.route[1] || 'unknown', code);
     send(res, 500, { ok: false, error: 'internal_error' });
   }
 }

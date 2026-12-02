@@ -23,8 +23,8 @@
         <span class="step-text">
           <span class="step-name">{{ t(`stages.${s.key}`) }}</span>
           <span class="visually-hidden">, {{ t(`stages.${s.state}`) }}</span>
-          <span v-if="s.at && s.state !== 'upcoming'" class="step-date">{{ fmt(s.at, s.key === 'pickup') }}</span>
-          <span v-else-if="s.key === 'pickup' && s.at" class="step-date">{{ fmt(s.at, true) }}</span>
+          <span v-if="s.key === 'pickup' && s.at" class="step-date">{{ pickupDate(s.at, true) }}</span>
+          <span v-else-if="s.at && s.state !== 'upcoming'" class="step-date">{{ fmt(s.at) }}</span>
         </span>
       </li>
     </ol>
@@ -41,6 +41,7 @@
 <script setup>
 import { computed } from 'vue';
 import { t, currentLocale } from '@/i18n';
+import { formatPickupLocal, pickupOffset } from '@/lib/pickupMessage';
 import { loanProgress } from '@/lib/loanStages';
 import { HOLDING } from '@/lib/loans';
 
@@ -58,6 +59,11 @@ function fmt(iso, withTime = false) {
   return d.toLocaleString(loc(), withTime ? { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'long' });
 }
 
+function pickupDate(iso, withTime = false) {
+  const offset = pickupOffset(props.loan.pickup);
+  return offset === null ? fmt(iso, withTime) : formatPickupLocal(iso, offset, currentLocale.value, { withTime });
+}
+
 const hint = computed(() => {
   const l = props.loan;
   const s = p.value;
@@ -72,12 +78,12 @@ const hint = computed(() => {
   const code = l.code || l.id;
   switch (s.current) {
     case 'prepared': {
-      const when = l.pickup ? `${fmt(l.pickup.start)}, ${l.pickup.from}–${l.pickup.to}` : '';
+      const when = l.pickup ? `${pickupDate(l.pickup.start)}, ${l.pickup.from}–${l.pickup.to}` : '';
       return when && place ? t('stages.next.prepared', { when, place }) : t('stages.next.pickupNoPlace', { code });
     }
     case 'pickup':
       if (!place) return t('stages.next.pickupNoPlace', { code });
-      return l.holdUntil ? t('stages.next.pickupUntil', { until: fmt(l.holdUntil, true), place, code }) : t('stages.next.pickup', { place, code });
+      return l.holdUntil ? t('stages.next.pickupUntil', { until: pickupDate(l.holdUntil, true), place, code }) : t('stages.next.pickup', { place, code });
     case 'issued':
       return l.dueDate ? t('stages.next.issued', { due: fmt(l.dueDate) }) : t('stages.next.issuedNoDue');
     default:

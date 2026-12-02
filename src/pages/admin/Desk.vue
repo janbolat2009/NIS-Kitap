@@ -24,19 +24,22 @@
             <div class="row-title">{{ r.bookTitle || r.title }} <span class="muted">· {{ r.bookAuthor || r.author }}</span></div>
             <div class="row-meta">{{ r.userName }}<span v-if="r.className">, {{ r.className }}</span> · {{ r.userEmail }} · <b class="tabular">{{ r.code || r.id }}</b></div>
             <div class="row-meta">
-              <span v-if="r.pickup">Получение: {{ fmtDay(r.pickup.start) }} {{ r.pickup.from }}–{{ r.pickup.to }}, {{ r.pickup.place }} · </span>
-              <span v-if="['requested', 'ready'].includes(r.status) && r.holdUntil">Бронь до {{ fmtDT(r.holdUntil) }}</span>
+              <span v-if="r.pickup">Получение: {{ fmtPickup(r, r.pickup.start) }} {{ r.pickup.from }}–{{ r.pickup.to }}, {{ r.pickup.place }} · </span>
+              <span v-if="['requested', 'ready'].includes(r.status) && r.holdUntil">Бронь до {{ fmtPickup(r, r.holdUntil, true) }}</span>
               <span v-if="r.status === 'issued'" :class="{ overdue: isOverdue(r) }">Вернуть до {{ fmtDay(r.dueDate) }}</span>
             </div>
             <div v-if="r.status === 'ready'" class="row-meta">
               Письмо: <span :class="mailClass(r)">{{ mailLabel(r) }}</span><span v-if="r.notification?.error"> ({{ r.notification.error }})</span>
             </div>
+            <p v-if="r.pickupReminder" class="row-meta">{{ t('libraryMail.pickup') }} · {{ t(`libraryMail.states.${r.pickupReminder.state}`) }} · {{ reminderDate(r.pickupReminder) }}</p>
+            <p v-if="r.returnReminder" class="row-meta">{{ t('libraryMail.return') }} · {{ t(`libraryMail.states.${r.returnReminder.state}`) }} · {{ reminderDate(r.returnReminder) }}</p>
           </div>
           <div class="row-actions">
             <span class="badge" :class="statusClass(r.status)">{{ LOAN[r.status] }}</span>
             <template v-if="['requested', 'ready'].includes(r.status)">
               <button type="button" class="btn btn-secondary btn-sm" @click="openPrepare(r)">{{ r.status === 'ready' ? 'Изменить время' : 'Подготовить' }}</button>
               <button v-if="r.status === 'ready' && can('notifications.send')" type="button" class="btn btn-secondary btn-sm" :disabled="busy === r.id" @click="notify(r)">{{ r.notification?.status === 'sent' ? 'Отправить повторно' : 'Отправить письмо' }}</button>
+              <button v-if="r.status === 'ready'" type="button" class="btn btn-secondary btn-sm" :disabled="busy === r.id || !pickupMessageData(r)" @click="copyPickup(r)">{{ t('pickup.copy') }}</button>
               <button type="button" class="btn btn-primary btn-sm" :disabled="busy === r.id" @click="act(r, 'issue')">Выдать</button>
               <button type="button" class="btn btn-danger btn-sm" :disabled="busy === r.id" @click="cancel(r)">Отменить</button>
             </template>
@@ -48,6 +51,7 @@
 
     <!-- verification queue -->
     <div v-else-if="tab === 'queue'" class="pane">
+      <InterviewMaterials />
       <p v-if="loading.queue" class="muted">Загрузка…</p>
       <p v-else-if="!queue.length" class="empty">Заявок на проверку нет.</p>
       <ul v-else class="rows">
@@ -56,16 +60,26 @@
             <div class="row-title">{{ q.bookTitle }} <span v-if="q.isHundred" class="badge badge-warm">100 кітап</span></div>
             <div class="row-meta">{{ q.student.name }}<span v-if="q.student.className">, {{ q.student.className }}</span><span v-if="q.student.shanyrakName"> · {{ q.student.shanyrakName }}</span> · {{ fmtDT(q.requestedAt) }}</div>
             <p v-if="q.review" class="review">«{{ q.review }}»</p>
+            <template v-if="q.method === 'interview'">
+              <p class="row-meta">{{ t(`interview.result.${q.interviewResult}`) }}</p>
+              <button type="button" class="btn btn-sm btn-secondary" :disabled="busy === q.id"
+                :aria-expanded="Boolean(interviews[q.id])" @click="showInterview(q)">{{ t('interview.staffView') }}</button>
+              <InterviewReview v-if="interviews[q.id]" :attempt="interviews[q.id]" />
+            </template>
             <div class="flags"><span v-for="f in q.flags" :key="f" class="badge" :class="f === 'loan_returned' ? 'badge-success' : 'badge-warning'">{{ FLAGS[f] || f }}</span></div>
           </div>
           <div class="row-actions col">
-            <label class="check"><input v-model="reviewAccepted[q.id]" type="checkbox" /> Засчитать отзыв (+{{ reviewPoints }})</label>
-            <button type="button" class="btn btn-primary btn-sm" :disabled="busy === q.id" @click="confirm(q)">Подтвердить</button>
-            <button type="button" class="btn btn-danger btn-sm" :disabled="busy === q.id" @click="reject(q)">Не подтверждать</button>
+            <label v-if="q.method !== 'interview'" class="check"><input v-model="reviewAccepted[q.id]" type="checkbox" /> Засчитать отзыв (+{{ reviewPoints }})</label>
+            <button type="button" class="btn btn-primary btn-sm" :disabled="busy === q.id" @click="confirm(q)">{{ t('interview.confirm') }}</button>
+            <button v-if="q.method === 'interview'" type="button" class="btn btn-secondary btn-sm" :disabled="busy === q.id" @click="reject(q, true)">{{ t('interview.staffRetry') }}</button>
+            <button type="button" class="btn btn-danger btn-sm" :disabled="busy === q.id" @click="reject(q)">{{ t('interview.reject') }}</button>
           </div>
         </li>
       </ul>
     </div>
+
+    <StaffWaitlist v-else-if="tab === 'waitlist'" />
+    <HundredDescriptionEditor v-else-if="tab === 'descriptions'" />
 
     <!-- fund -->
     <div v-else-if="tab === 'fund'" class="pane">
@@ -109,6 +123,16 @@
       </ul>
     </div>
 
+    <dialog ref="copyDialog" class="modal message-dialog" aria-labelledby="pickup-message-title">
+      <form method="dialog">
+        <div class="modal-head">
+          <h2 id="pickup-message-title">{{ t('pickup.copy') }}</h2>
+          <button class="btn btn-ghost btn-sm" :aria-label="t('common.close')">✕</button>
+        </div>
+        <textarea ref="copyText" :value="pickupText" class="textarea" readonly :aria-label="t('pickup.message')" />
+      </form>
+    </dialog>
+
     <!-- prepare dialog -->
     <div v-if="prep" class="modal-backdrop" @click.self="prep = null">
       <form class="modal" @submit.prevent="savePrepare">
@@ -141,6 +165,13 @@ import { getBooks } from '@/services/bookService';
 import { getBookId } from '@/lib/bookId';
 import { getAvailability } from '@/services/library';
 import { getSchoolSettings } from '@/services/schoolService';
+import { currentLocale, t } from '@/i18n';
+import { formatPickupLocal, pickupMessageData, pickupOffset } from '@/lib/pickupMessage';
+import InterviewMaterials from '@/components/InterviewMaterials.vue';
+import InterviewReview from '@/components/InterviewReview.vue';
+import StaffWaitlist from '@/components/StaffWaitlist.vue';
+import HundredDescriptionEditor from '@/components/HundredDescriptionEditor.vue';
+import { schoolDateLabel } from '@/lib/schoolCalendar';
 
 const LOAN = { requested: 'Новая заявка', ready: 'Готова к выдаче', issued: 'На руках', returned: 'Возвращена', cancelled: 'Отменена', expired: 'Истекла' };
 const FLAGS = {
@@ -157,6 +188,7 @@ const loanQuery = ref('');
 const queue = ref([]);
 const reviews = ref([]);
 const reviewAccepted = reactive({});
+const interviews = reactive({});
 const reviewPoints = ref(20);
 const fundQuery = ref('');
 const fundResults = ref([]);
@@ -165,10 +197,15 @@ const busy = ref('');
 const loading = reactive({ loans: false, queue: false });
 const prep = ref(null);
 const places = ref(['Библиотека']);
+const copyDialog = ref(null);
+const copyText = ref(null);
+const pickupText = ref('');
 
 const visibleTabs = computed(() => [
   { id: 'loans', label: 'Брони', show: can('loans.manage'), count: loans.value.filter((r) => r.status === 'requested').length },
+  { id: 'waitlist', label: t('waitlist.heading'), show: can('loans.manage') },
   { id: 'queue', label: 'Проверка чтения', show: can('reading.verify'), count: queue.value.length },
+  { id: 'descriptions', label: t('descriptions.editor'), show: can('reading.verify') },
   { id: 'fund', label: 'Фонд', show: can('loans.manage') || can('fund.manage') },
   { id: 'reviews', label: 'Отзывы', show: can('reviews.moderate'), count: reviews.value.length },
 ].filter((x) => x.show));
@@ -181,9 +218,17 @@ const filteredLoans = computed(() => {
 
 const fmtDT = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : '');
+const reminderDate = (reminder) => schoolDateLabel(
+  reminder.state === 'scheduled' ? reminder.scheduledAt : reminder.updatedAt,
+  session.school?.utcOffset, currentLocale.value, { time: reminder.state !== 'scheduled' },
+);
+function fmtPickup(r, iso, withTime = false) {
+  const offset = pickupOffset(r.pickup);
+  return offset === null ? (withTime ? fmtDT(iso) : fmtDay(iso)) : formatPickupLocal(iso, offset, currentLocale.value, { withTime });
+}
 const isOverdue = (r) => r.dueDate && new Date(r.dueDate) < new Date();
 const statusClass = (s) => ({ 'badge-warning': s === 'requested', 'badge-success': s === 'ready', 'badge-info': s === 'issued' });
-const mailLabel = (r) => ({ sent: `отправлено ${fmtDT(r.notification.sentAt)}`, failed: 'не доставлено', sending: 'отправляется…', pending: 'ещё не отправлено' }[r.notification?.status] || 'ещё не отправлено');
+const mailLabel = (r) => ({ sent: `принято почтовым сервером ${fmtDT(r.notification.sentAt)}`, failed: 'не отправлено', sending: 'отправляется…', pending: 'ещё не отправлено' }[r.notification?.status] || 'ещё не отправлено');
 const mailClass = (r) => ({ ok: r.notification?.status === 'sent', bad: r.notification?.status === 'failed' });
 const deltaText = (d = {}) => Object.entries(d).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ');
 
@@ -194,7 +239,7 @@ async function run(id, fn, okMsg) {
     if (okMsg) toast(okMsg);
     return res;
   } catch (err) {
-    toast(errorMessage(err), { type: 'error' });
+    toast(errorMessage(err, currentLocale.value), { type: 'error' });
     return null;
   } finally {
     busy.value = '';
@@ -233,7 +278,7 @@ async function savePrepare() {
     await post(`admin/reservations/${p.r.id}/prepare`, { date: p.date, from: p.from, to: p.to, place: p.place });
     if (p.notify) {
       const n = await post(`admin/reservations/${p.r.id}/notify`);
-      toast(n.notification.status === 'sent' ? 'Письмо отправлено' : `Письмо не отправлено: ${n.notification.error}`, { type: n.notification.status === 'sent' ? 'info' : 'error' });
+      toast(t(n.notification.status === 'sent' ? 'loan.mail.sent' : 'loan.mail.failed'), { type: n.notification.status === 'sent' ? 'info' : 'error' });
     } else toast('Время получения сохранено');
     prep.value = null;
     await loadLoans();
@@ -245,8 +290,20 @@ async function savePrepare() {
 }
 async function notify(r) {
   const n = await run(r.id, () => post(`admin/reservations/${r.id}/notify`));
-  if (n) toast(n.notification.status === 'sent' ? 'Письмо отправлено' : `Письмо не отправлено: ${n.notification.error}`, { type: n.notification.status === 'sent' ? 'info' : 'error' });
+  if (n) toast(t(n.notification.status === 'sent' ? 'loan.mail.sent' : 'loan.mail.failed'), { type: n.notification.status === 'sent' ? 'info' : 'error' });
   await loadLoans();
+}
+async function copyPickup(r) {
+  const message = await run(r.id, () => get(`admin/reservations/${r.id}/pickup-message`));
+  if (!message) return;
+  pickupText.value = [message.kz, message.ru].join('\n\n');
+  try {
+    await navigator.clipboard.writeText(pickupText.value);
+    toast(t('pickup.copied'));
+  } catch {
+    copyDialog.value?.showModal();
+    copyText.value?.select();
+  }
 }
 async function act(r, action) {
   await run(r.id, () => post(`admin/reservations/${r.id}/${action}`, {}), action === 'issue' ? 'Книга выдана' : 'Возврат принят');
@@ -262,12 +319,19 @@ async function cancel(r) {
 async function confirm(q) {
   const ok = await run(q.id, () => post(`admin/reading/${q.id}/confirm`, { reviewAccepted: Boolean(reviewAccepted[q.id]) }));
   if (ok) toast(`Подтверждено, начислено ${ok.points} очков`);
+  delete interviews[q.id];
   await loadQueue();
 }
-async function reject(q) {
-  const note = window.prompt('Почему не подтверждено? Ученик увидит этот ответ.');
+async function showInterview(q) {
+  if (interviews[q.id]) { delete interviews[q.id]; return; }
+  const result = await run(q.id, () => get(`admin/reading/${q.id}/interview`));
+  if (result) interviews[q.id] = result;
+}
+async function reject(q, retry = false) {
+  const note = window.prompt(t(retry ? 'interview.retryReason' : 'interview.rejectReason'));
   if (!note) return;
-  await run(q.id, () => post(`admin/reading/${q.id}/reject`, { note }), 'Отмечено как не подтверждённое');
+  await run(q.id, () => post(`admin/reading/${q.id}/${retry ? 'retry' : 'reject'}`, { note }), t(retry ? 'interview.retrySent' : 'interview.rejected'));
+  delete interviews[q.id];
   await loadQueue();
 }
 
@@ -316,6 +380,9 @@ onMounted(async () => {
 .sub { margin-bottom: 18px; }
 .cnt { margin-left: 6px; height: 20px; }
 .pane { display: flex; flex-direction: column; gap: 14px; }
+.message-dialog { margin: auto; width: min(36rem, calc(100% - 24px)); color: var(--text-1); }
+.message-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.message-dialog .textarea { min-height: 240px; width: 100%; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
 .toolbar .input { flex: 1; min-width: 200px; }
 .narrow { width: auto; min-width: 180px; }
