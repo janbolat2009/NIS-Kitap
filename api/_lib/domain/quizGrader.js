@@ -13,7 +13,10 @@
 import { parseGradingResult } from '../../../src/lib/quiz.js';
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+// gemini-2.5-flash was retired by Google (the API answers 404): use a current stable
+// model and, when a model is unknown to the API, try the next one of the list.
+const DEFAULT_MODEL = 'gemini-3.6-flash';
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-latest'];
 const SOURCE_LIMIT = 60000;
 
 export function graderConfig(env = process.env) {
@@ -23,7 +26,7 @@ export function graderConfig(env = process.env) {
   const apiKey = env.GEMINI_API_KEY || env.GOOGLE_API_KEY || '';
   if (!apiKey) return null;
   const model = /^[a-z0-9.-]{3,60}$/.test(String(env.QUIZ_GEMINI_MODEL || '')) ? env.QUIZ_GEMINI_MODEL : DEFAULT_MODEL;
-  return { apiKey, model };
+  return { apiKey, model, fallbacks: FALLBACK_MODELS.filter((m) => m !== model) };
 }
 
 let transport = null;
@@ -117,7 +120,14 @@ async function post(url, headers, body, signal) {
  * Returns { ok: true, items: { qid: { score, feedback, needsReview, reviewReason } }, model }
  * or { ok: false, error } — never a zero score for a technical failure.
  */
-export async function gradeOpenAnswers({ config, work, rubric, items, sourceText, timeoutMs = 18000, retries = 1 }) {
+export async function gradeOpenAnswers(args) {
+  const first = await gradeWithModel(args);
+  const [next, ...rest] = args.config?.fallbacks || [];
+  if (first.ok || first.error !== 'http_404' || !next) return first;
+  return gradeOpenAnswers({ ...args, config: { ...args.config, model: next, fallbacks: rest } });
+}
+
+async function gradeWithModel({ config, work, rubric, items, sourceText, timeoutMs = 18000, retries = 1 }) {
   if (!config) return { ok: false, error: 'grader_not_configured' };
   if (!items.length) return { ok: true, items: {}, model: config.model };
   if (config.fake) return fakeGrade(config, items);
@@ -126,7 +136,7 @@ export async function gradeOpenAnswers({ config, work, rubric, items, sourceText
     temperature: 0,
     responseMimeType: 'application/json',
     responseSchema: RESPONSE_SCHEMA,
-    maxOutputTokens: 4096,
+    maxOutputTokens: 8192,
   };
   if (/2\.5-flash/.test(config.model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
   const body = {

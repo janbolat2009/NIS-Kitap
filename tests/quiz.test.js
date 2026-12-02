@@ -162,6 +162,17 @@ describe('Gemini grader', () => {
     setGraderTransport(async ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('a'), { name: 'AbortError' })))));
     expect((await gradeOpenAnswers({ config, work: bank.work, rubric: bank.rubric, items, retries: 0, timeoutMs: 30 })).error).toBe('timeout');
   });
+  it('an unknown model (404) is replaced by the next one of the fallback list', async () => {
+    const used = [];
+    setGraderTransport(async ({ url }) => {
+      used.push(decodeURIComponent(url.split('/models/')[1].split(':')[0]));
+      return used.length < 2 ? { status: 404, json: null } : reply(items.map((i) => ({ questionId: i.question.id, score: 2, feedback: 'ok', needsReview: false, reviewReason: null })));
+    });
+    const r = await gradeOpenAnswers({ config: { apiKey: 'k', model: 'old-model', fallbacks: ['new-model'] }, work: bank.work, rubric: bank.rubric, items, retries: 0 });
+    expect(used).toEqual(['old-model', 'new-model']);
+    expect(r).toMatchObject({ ok: true, model: 'new-model' });
+    expect(graderConfig({ GEMINI_API_KEY: 'k' }).fallbacks).toContain('gemini-3.5-flash-lite');
+  });
   it('retries a temporary failure once', async () => {
     let calls = 0;
     setGraderTransport(async () => {
@@ -174,7 +185,7 @@ describe('Gemini grader', () => {
   });
   it('without a server key the check is not configured (VITE_* is ignored)', () => {
     expect(graderConfig({ VITE_GEMINI_API_KEY: 'x' })).toBeNull();
-    expect(graderConfig({ GEMINI_API_KEY: 'k' }).model).toBe('gemini-2.5-flash');
+    expect(graderConfig({ GEMINI_API_KEY: 'k' }).model).toBe('gemini-3.6-flash');
     expect(graderConfig({ QUIZ_GRADER_FAKE: 'pass' })).toBeNull();
   });
   it('the payload holds only the work, the rubric, the excerpt and this attempt', () => {
