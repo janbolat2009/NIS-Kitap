@@ -106,7 +106,7 @@ describe.skipIf(!RUN)('«Әдеби квиз» on the emulators', () => {
   it('the public list shows the work without questions, keys or references', async () => {
     const r = await call(null, 'GET', 'quiz/works');
     const w = r.data.works.find((x) => x.id === 'test-work');
-    expect(w).toMatchObject({ ready: true, mcqCount: 10, openCount: 10, maxScore: 30, durationSec: 1200, run: null });
+    expect(w).toMatchObject({ ready: true, mcqCount: 10, openCount: 10, maxScore: 10, durationSec: 1200, run: null });
     expect(JSON.stringify(r.data)).not.toMatch(/Эталон|correct|"questions"/);
   });
 
@@ -205,8 +205,8 @@ describe.skipIf(!RUN)('«Әдеби квиз» on the emulators', () => {
       call(null, 'POST', 'quiz/attempt/submit', { attemptId: s.c.attemptId }, h),
       call(null, 'POST', 'quiz/attempt/submit', { attemptId: s.c.attemptId }, h),
     ]);
-    expect(x.data.mcqScore).toBe(7);
-    expect(y.data.mcqScore).toBe(7);
+    expect(x.data.mcqScore).toBe(3.5);
+    expect(y.data.mcqScore).toBe(3.5);
     expect(x.data.status).toBe('grading');
     expect(x.data.finalizedBy).toBe('student');
   });
@@ -232,11 +232,11 @@ describe.skipIf(!RUN)('«Әдеби квиз» on the emulators', () => {
     const r = await call(u.librarian, 'POST', `admin/quiz/attempts/${s.c.attemptId}/regrade`, {});
     expect(r.data.state).toBe('graded');
     const view = await call(null, 'GET', `quiz/attempt?attemptId=${s.c.attemptId}`, null, asGuest(s.c.token));
-    expect(view.data).toMatchObject({ status: 'graded', mcqScore: 7, openScore: 20, totalScore: 27, percent: 90, provisional: false, rank: 1 });
+    expect(view.data).toMatchObject({ status: 'graded', mcqScore: 3.5, openScore: 5, totalScore: 8.5, percent: 85, provisional: false, rank: 1 });
     const board = (await db.collection('quiz_boards').doc(runId).get()).data();
-    expect(board.students[0]).toMatchObject({ name: 'Гүлім Н.', className: '8Q', shanyrakName: 'Квиз-Алатау', mcq: 7, open: 20, total: 27 });
-    expect(board.classes[0]).toMatchObject({ name: '8Q', participants: 1, sum: 27 });
-    expect(board.shanyraks[0]).toMatchObject({ name: 'Квиз-Алатау', participants: 1, classes: 1, sum: 27 });
+    expect(board.students[0]).toMatchObject({ name: 'Гүлім Н.', className: '8Q', shanyrakName: 'Квиз-Алатау', mcq: 3.5, open: 5, total: 8.5 });
+    expect(board.classes[0]).toMatchObject({ name: '8Q', participants: 1, sum: 8.5 });
+    expect(board.shanyraks[0]).toMatchObject({ name: 'Квиз-Алатау', participants: 1, classes: 1, sum: 8.5 });
     // a repeated check request changes nothing
     const version = board.version;
     const again = await call(null, 'POST', 'quiz/attempt/grade', { attemptId: s.c.attemptId }, asGuest(s.c.token));
@@ -253,7 +253,7 @@ describe.skipIf(!RUN)('«Әдеби квиз» on the emulators', () => {
     expect(a.status).toBe('graded');
     expect(a.open.open_01.score).toBe(1);
     expect(a.open.open_02).toMatchObject({ score: 0, source: 'empty' });
-    expect(a.totalScore).toBe(a.mcqScore + 1);
+    expect(a.totalScore).toBe(a.mcqScore + 0.25);
     const b = (await db.collection('quiz_attempts').doc(s.b.attemptId).get()).data();
     expect(b.openScore).toBe(0);
     expect(sent).toBe(1);
@@ -274,9 +274,9 @@ describe.skipIf(!RUN)('«Әдеби квиз» on the emulators', () => {
     expect(board.students.some((x) => x.name === 'Дәулет Қ.')).toBe(false);
     expect((await call(u.librarian, 'POST', `admin/quiz/attempts/${s.d.attemptId}/score`, { questionId: 'open_01', score: 0 })).error).toBe('missing_field');
     const fixed = await call(u.librarian, 'POST', `admin/quiz/attempts/${s.d.attemptId}/score`, { questionId: 'open_01', score: 0, comment: 'Жауап емес, нұсқау.' });
-    expect(fixed.data).toMatchObject({ status: 'graded', openScore: 2 });
+    expect(fixed.data).toMatchObject({ status: 'graded', openScore: 0.5 });
     board = (await db.collection('quiz_boards').doc(runId).get()).data();
-    expect(board.students.find((x) => x.name === 'Дәулет Қ.').total).toBe(2);
+    expect(board.students.find((x) => x.name === 'Дәулет Қ.').total).toBe(0.5);
   });
 
   it('a manual change moves the student, class and shanyrak totals by the difference and is logged', async () => {
@@ -285,11 +285,11 @@ describe.skipIf(!RUN)('«Әдеби квиз» on the emulators', () => {
     const sh = (b) => b.shanyraks.find((c) => c.name === 'Квиз-Алатау').sum;
     expect((await call(u.deputy, 'POST', `admin/quiz/attempts/${s.c.attemptId}/score`, { questionId: 'open_03', score: 1, comment: 'test' })).status).toBe(403);
     const r = await call(u.librarian, 'POST', `admin/quiz/attempts/${s.c.attemptId}/score`, { questionId: 'open_03', score: 1, comment: 'Мысал жоқ.' });
-    expect(r.data.totalScore).toBe(26);
+    expect(r.data.totalScore).toBe(8.25);
     const after = (await db.collection('quiz_boards').doc(runId).get()).data();
-    expect(cls(after) - cls(before)).toBe(-1);
-    expect(sh(after) - sh(before)).toBe(-1);
-    expect(after.totals.sum - before.totals.sum).toBe(-1);
+    expect(cls(after) - cls(before)).toBe(-0.25);
+    expect(sh(after) - sh(before)).toBe(-0.25);
+    expect(after.totals.sum - before.totals.sum).toBe(-0.25);
     // the same change again: no further difference
     await call(u.librarian, 'POST', `admin/quiz/attempts/${s.c.attemptId}/score`, { questionId: 'open_03', score: 1, comment: 'Қайталау.' });
     expect(cls((await db.collection('quiz_boards').doc(runId).get()).data())).toBe(cls(after));
@@ -353,7 +353,7 @@ describe.skipIf(!RUN)('«Әдеби квиз» on the emulators', () => {
     expect(detail.data.attempt.manualLog.length).toBeGreaterThanOrEqual(1);
     expect(JSON.stringify(detail.data)).not.toMatch(/tokenHash|ipKey/);
     const rows = await call(u.deputy, 'GET', `admin/quiz/export?runId=${runId}`);
-    expect(rows.data.find((x) => x.id === s.c.attemptId)).toMatchObject({ rank: 1, totalScore: 26 });
+    expect(rows.data.find((x) => x.id === s.c.attemptId)).toMatchObject({ rank: 1, totalScore: 8.25 });
   });
 
   it('a closed run accepts no new participants; answers are revealed only after closing', async () => {

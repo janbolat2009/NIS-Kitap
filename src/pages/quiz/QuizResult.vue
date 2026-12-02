@@ -85,7 +85,7 @@
             <template v-else>
               <p class="a open-answer"><span class="muted">{{ t('quiz.result.yourAnswer') }}:</span> {{ view.answers[q.id] || t('quiz.result.noAnswer') }}</p>
               <p v-if="view.open[q.id]" class="score">
-                <span class="badge" :class="scoreBadge(view.open[q.id].score)">{{ view.open[q.id].score }} / 2</span>
+                <span class="badge" :class="scoreBadge(view.open[q.id].score)">{{ openPoints(view.open[q.id].score) }} / {{ openPoints(2) }}</span>
                 <span v-if="view.open[q.id].manual" class="muted small">{{ t('quiz.result.manual') }}</span>
               </p>
               <p v-if="view.open[q.id]?.feedback" class="feedback"><span class="muted">{{ t('quiz.result.feedback') }}:</span> {{ view.open[q.id].feedback }}</p>
@@ -102,7 +102,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { t } from '@/i18n';
-import { formatClock } from '@/lib/quiz';
+import { formatClock, openPoints } from '@/lib/quiz';
 import { listWorks, loadAttempt, quizError, requestGrading } from '@/services/quizService';
 
 const route = useRoute();

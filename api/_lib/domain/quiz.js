@@ -23,7 +23,7 @@ import { rateLimit } from '../rateLimit.js';
 import { getSchool } from '../settings.js';
 import { graderConfig, gradeOpenAnswers } from './quizGrader.js';
 import {
-  DEFAULT_WORKS, QUIZ_DURATION_SEC, FINAL_STATUSES, OPEN_MAX_POINTS,
+  DEFAULT_WORKS, QUIZ_DURATION_SEC, FINAL_STATUSES, OPEN_MAX_POINTS, OPEN_LEVEL_POINTS, QUIZ_MAX_SCORE, MCQ_POINTS,
   validateBank, publicQuestions, referencesComplete, sanitizeAnswerPatch, scoreMcq, looksLikeInstruction,
   validName, cleanName, nameKey, quizPublicName, maxScoreOf, percentOf, isWorkId, isRunId,
   countsInRanking, boardEntry, upsertBoard, buildBoard, openBand,
@@ -261,7 +261,7 @@ function attemptView(a, bank, run, board) {
     answersRevision: a.answersRevision || 0,
     lastClientSeq: a.lastClientSeq || 0,
     questions: bank ? publicQuestions(bank.questions) : [],
-    maxScore: a.maxScore || 30,
+    maxScore: a.maxScore || QUIZ_MAX_SCORE,
     excluded: a.excluded === true,
     retakeAllowed: a.retakeGranted === true,
     duplicatePending: a.duplicateReview === 'pending',
@@ -272,14 +272,14 @@ function attemptView(a, bank, run, board) {
   Object.assign(view, {
     timeSpentSec: a.durationSec ?? null,
     mcqScore: a.mcqScore,
-    mcqMax: bank ? bank.questions.filter((q) => q.type === 'mcq').length : 10,
+    mcqMax: bank ? bank.questions.filter((q) => q.type === 'mcq').length * MCQ_POINTS : 5,
     openScore,
-    openMax: bank ? bank.questions.filter((q) => q.type === 'open').length * OPEN_MAX_POINTS : 20,
+    openMax: bank ? bank.questions.filter((q) => q.type === 'open').length * OPEN_MAX_POINTS * OPEN_LEVEL_POINTS : 5,
     totalScore: total,
-    percent: total === null ? null : percentOf(total, a.maxScore || 30),
+    percent: total === null ? null : percentOf(total, a.maxScore || QUIZ_MAX_SCORE),
     provisional: a.status !== 'graded',
     gradingStatus: a.grading?.status || null,
-    openBand: openScore === null || !bank ? null : openBand(openScore, bank.rubric?.openBands),
+    openBand: openScore === null || !bank ? null : openBand(openScore / OPEN_LEVEL_POINTS, bank.rubric?.openBands),
     open: openAvailable ? Object.fromEntries(Object.entries(a.open || {}).map(([qid, r]) => [qid, {
       score: r.score, feedback: r.feedback || '', needsReview: r.needsReview === true, manual: r.source === 'manual',
     }])) : {},
@@ -428,7 +428,7 @@ function writeBoard(tx, runId, workId, prevBoard, attempt) {
   const entry = countsInRanking(attempt) ? boardEntry(attempt) : null;
   const inBoard = (prevBoard?.students || []).some((s) => s.pid === attempt.publicId);
   if (!entry && !inBoard) return;
-  const next = upsertBoard(prevBoard, attempt.publicId, entry, { maxScore: attempt.maxScore || 30 });
+  const next = upsertBoard(prevBoard, attempt.publicId, entry, { maxScore: attempt.maxScore || QUIZ_MAX_SCORE });
   tx.set(boardRef(runId), {
     runId, workId, ...next, updatedAt: nowIso(), version: (prevBoard?.version || 0) + 1,
   });
@@ -437,7 +437,7 @@ function writeBoard(tx, runId, workId, prevBoard, attempt) {
 function openTotals(bank, open) {
   const openQs = bank.questions.filter((q) => q.type === 'open');
   const complete = openQs.every((q) => Number.isInteger(open[q.id]?.score));
-  const score = openQs.reduce((s, q) => s + (Number(open[q.id]?.score) || 0), 0);
+  const score = openQs.reduce((s, q) => s + (Number(open[q.id]?.score) || 0), 0) * OPEN_LEVEL_POINTS;
   const review = openQs.some((q) => open[q.id]?.needsReview === true);
   return { complete, score, review };
 }
@@ -565,7 +565,7 @@ export async function gradeAttempt(attemptId, { force = false, actor = null } = 
       open,
       openScore: totals.score,
       totalScore: after.totalScore,
-      percent: percentOf(after.totalScore, cur.maxScore || 30),
+      percent: percentOf(after.totalScore, cur.maxScore || QUIZ_MAX_SCORE),
       status,
       gradedAt: at,
       'grading.status': 'done',
@@ -632,7 +632,7 @@ function staffAttemptRow(a) {
     className: a.className, classId: a.classId, shanyrakName: a.shanyrakName, status: a.status,
     startedAt: a.startedAt, expiresAt: a.expiresAt, submittedAt: a.submittedAt || null, finalizedBy: a.finalizedBy || null,
     durationSec: a.durationSec ?? null, mcqScore: a.mcqScore ?? null, openScore: a.openScore ?? null,
-    totalScore: a.totalScore ?? null, percent: a.totalScore === undefined || a.totalScore === null ? null : percentOf(a.totalScore, a.maxScore || 30),
+    totalScore: a.totalScore ?? null, percent: a.totalScore === undefined || a.totalScore === null ? null : percentOf(a.totalScore, a.maxScore || QUIZ_MAX_SCORE),
     excluded: a.excluded === true, excludedReason: a.excludedReason || '', duplicateReview: a.duplicateReview || null,
     retakeGranted: a.retakeGranted === true, grading: { status: a.grading?.status || null, tries: a.grading?.tries || 0, lastError: a.grading?.lastError || null },
     needsReviewCount: Object.values(a.open || {}).filter((r) => r.needsReview).length,
@@ -921,7 +921,7 @@ export async function setOpenScore(actor, attemptId, body) {
       Object.assign(update, {
         openScore: totals.score,
         totalScore: a.mcqScore + totals.score,
-        percent: percentOf(a.mcqScore + totals.score, a.maxScore || 30),
+        percent: percentOf(a.mcqScore + totals.score, a.maxScore || QUIZ_MAX_SCORE),
         status: totals.review ? 'needs_review' : 'graded',
         ...(totals.review ? {} : { gradedAt: a.gradedAt || nowIso(), 'grading.status': 'done' }),
       });
@@ -943,7 +943,7 @@ export async function confirmReview(actor, attemptId, body) {
     const totals = openTotals(bank, open);
     if (!totals.complete) fail(409, 'scores_incomplete');
     return {
-      update: { open, openScore: totals.score, totalScore: a.mcqScore + totals.score, percent: percentOf(a.mcqScore + totals.score, a.maxScore || 30), status: 'graded', gradedAt: nowIso() },
+      update: { open, openScore: totals.score, totalScore: a.mcqScore + totals.score, percent: percentOf(a.mcqScore + totals.score, a.maxScore || QUIZ_MAX_SCORE), status: 'graded', gradedAt: nowIso() },
       action: 'quiz_review_confirm',
       before: { status: a.status },
       after: { status: 'graded', total: a.mcqScore + totals.score },

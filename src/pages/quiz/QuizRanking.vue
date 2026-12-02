@@ -124,6 +124,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { currentLocale, t } from '@/i18n';
+import { inBin } from '@/lib/quiz';
 import ScoreBars from '@/components/charts/ScoreBars.vue';
 import ScoreHistogram from '@/components/charts/ScoreHistogram.vue';
 import { listWorks, loadAttempt, quizError, storedAttemptForRun, watchBoard } from '@/services/quizService';
@@ -149,9 +150,9 @@ const myPid = computed(() => mine.value?.publicId || '');
 const myClassId = computed(() => board.value?.students?.find((s) => s.pid === myPid.value)?.classId || '');
 const myShanyrakId = computed(() => board.value?.students?.find((s) => s.pid === myPid.value)?.shanyrakId || '');
 const totals = computed(() => board.value?.totals || { participants: 0, avg: 0, avgPercent: 0 });
-const maxScore = computed(() => work.value?.maxScore || 30);
+const maxScore = computed(() => work.value?.maxScore || 10);
 const mcqMax = computed(() => work.value?.mcqCount ?? 10);
-const openMax = computed(() => (work.value?.openCount ?? 10) * 2);
+const openMax = computed(() => (work.value?.openCount ?? 10) * 0.5);
 const unitLabel = computed(() => (mode.value === 'avg' ? `${t('quiz.ranking.avg').toLowerCase()}, ${t('quiz.ranking.pointsUnit')}` : t('quiz.ranking.pointsUnit')));
 
 const locale = () => (currentLocale.value === 'kz' ? 'kk-KZ' : currentLocale.value === 'en' ? 'en-GB' : 'ru-RU');
@@ -192,7 +193,7 @@ const histogram = computed(() => {
     label: t('quiz.ranking.bin', { from: h.from, to: h.to }),
     short: `${h.from}–${h.to}`,
     value: h.count,
-    mine: myTotal !== undefined && myTotal >= h.from && myTotal <= h.to,
+    mine: myTotal !== undefined && inBin(myTotal, h.from, h.to),
   }));
 });
 

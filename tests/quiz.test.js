@@ -4,7 +4,7 @@ import path from 'node:path';
 import {
   validateBank, publicQuestions, scoreMcq, sanitizeAnswerPatch, parseGradingResult, looksLikeInstruction,
   buildBoard, upsertBoard, rankBy, percentOf, nameKey, quizPublicName, openBand, answerProgress, formatClock,
-  remainingMs, maxScoreOf, countsInRanking, referencesComplete, OPEN_ANSWER_MAX, DEFAULT_WORKS,
+  remainingMs, maxScoreOf, countsInRanking, referencesComplete, OPEN_ANSWER_MAX, DEFAULT_WORKS, openPoints, HISTOGRAM_BINS, inBin,
 } from '../src/lib/quiz.js';
 import { gradeOpenAnswers, setGraderTransport, graderConfig, buildGradingPayload } from '../api/_lib/domain/quizGrader.js';
 import { PERMISSIONS } from '../src/lib/permissions.js';
@@ -13,11 +13,11 @@ import { exampleBank } from './fixtures/quiz.js';
 const bank = validateBank(exampleBank()).bank;
 
 describe('question bank', () => {
-  it('accepts a valid bank: 10 multiple-choice + 10 open, max 30 points', () => {
+  it('accepts a valid bank: 10 multiple-choice + 10 open, max 10 points', () => {
     expect(bank).toBeTruthy();
     expect(bank.questions.filter((q) => q.type === 'mcq')).toHaveLength(10);
     expect(bank.questions.filter((q) => q.type === 'open')).toHaveLength(10);
-    expect(maxScoreOf(bank.questions)).toBe(30);
+    expect(maxScoreOf(bank.questions)).toBe(10);
   });
   it('rejects a key that is not one of the options and duplicate ids', () => {
     const raw = exampleBank();
@@ -49,7 +49,7 @@ describe('question bank', () => {
     expect(mcq.every((q) => q.options.length === 4)).toBe(true);
     expect(real.bank.questions.filter((q) => q.type === 'open')).toHaveLength(10);
     expect(real.bank.questions.map((q) => q.number)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
-    expect(maxScoreOf(real.bank.questions)).toBe(30);
+    expect(maxScoreOf(real.bank.questions)).toBe(10);
   });
   it('the questions and the key are not in the sources that reach the browser', () => {
     const file = path.join(process.cwd(), 'private/quiz-banks/darigerdin-ushinshi-qaruy.json');
@@ -66,16 +66,16 @@ describe('question bank', () => {
 
 describe('answers and multiple-choice scoring', () => {
   const answers = { mcq_01: 'B', mcq_02: 'C', mcq_03: 'A', mcq_04: '' };
-  it('1 point per right option, 0 for a wrong or missing one', () => {
+  it('0.5 point per right option, 0 for a wrong or missing one', () => {
     const r = scoreMcq(bank.questions, answers);
-    expect(r.score).toBe(2);
-    expect(r.max).toBe(10);
+    expect(r.score).toBe(1);
+    expect(r.max).toBe(5);
     expect(r.perQuestion.mcq_03).toBe(false);
     expect(r.perQuestion.mcq_05).toBe(false);
   });
-  it('all right gives 10', () => {
+  it('all right gives 5 (half of the 10 points)', () => {
     const all = Object.fromEntries(bank.questions.filter((q) => q.type === 'mcq').map((q) => [q.id, q.correct]));
-    expect(scoreMcq(bank.questions, all).score).toBe(10);
+    expect(scoreMcq(bank.questions, all).score).toBe(5);
   });
   it('rejects unknown questions, unknown options and too long texts', () => {
     expect(sanitizeAnswerPatch(bank.questions, { nope: 'A' }).error).toBe('unknown_question');
@@ -185,13 +185,13 @@ describe('Gemini grader', () => {
 
 describe('rankings', () => {
   const e = (pid, name, classId, shanyrakId, mcq, open) => ({
-    pid, name, classId, className: classId, shanyrakId, shanyrakName: shanyrakId.toUpperCase(), mcq, open, total: mcq + open, max: 30, percent: percentOf(mcq + open), durationSec: 600,
+    pid, name, classId, className: classId, shanyrakId, shanyrakName: shanyrakId.toUpperCase(), mcq, open, total: mcq + open, max: 10, percent: percentOf(mcq + open), durationSec: 600,
   });
   const entries = [
-    e('p1', 'Айжан А.', '9A', 'sh1', 10, 18),
-    e('p2', 'Бауыржан Б.', '9A', 'sh1', 9, 10),
-    e('p3', 'Ғалым Ғ.', '9B', 'sh2', 9, 10),
-    e('p4', 'Дана Д.', '10A', 'sh2', 5, 5),
+    e('p1', 'Айжан А.', '9A', 'sh1', 5, 4.5),
+    e('p2', 'Бауыржан Б.', '9A', 'sh1', 4.5, 2.5),
+    e('p3', 'Ғалым Ғ.', '9B', 'sh2', 4.5, 2.5),
+    e('p4', 'Дана Д.', '10A', 'sh2', 2.5, 1.5),
   ];
 
   it('equal totals share a place; the order of equal rows is stable', () => {
@@ -207,15 +207,15 @@ describe('rankings', () => {
   it('classes: sum, count and average; shanyraks: participants and classes', () => {
     const board = buildBoard(entries);
     const a9 = board.classes.find((c) => c.id === '9A');
-    expect(a9).toMatchObject({ participants: 2, sum: 47, avg: 23.5, rankSum: 1 });
+    expect(a9).toMatchObject({ participants: 2, sum: 16.5, avg: 8.25, rankSum: 1 });
     expect(board.classes.find((c) => c.id === '10A').rankAvg).toBe(3);
     const sh2 = board.shanyraks.find((s) => s.id === 'sh2');
-    expect(sh2).toMatchObject({ participants: 2, classes: 2, sum: 29, avg: 14.5 });
+    expect(sh2).toMatchObject({ participants: 2, classes: 2, sum: 11, avg: 5.5 });
     expect(board.histogram.reduce((s, b) => s + b.count, 0)).toBe(4);
   });
   it('a manual correction changes every ranking by exactly the difference', () => {
     const board = buildBoard(entries);
-    const changed = upsertBoard(board, 'p2', { ...entries[1], open: 11, total: 20 });
+    const changed = upsertBoard(board, 'p2', { ...entries[1], open: 3.5, total: 8 });
     expect(changed.classes.find((c) => c.id === '9A').sum - board.classes.find((c) => c.id === '9A').sum).toBe(1);
     expect(changed.shanyraks.find((s) => s.id === 'sh1').sum - board.shanyraks.find((s) => s.id === 'sh1').sum).toBe(1);
     expect(changed.totals.sum - board.totals.sum).toBe(1);
@@ -264,11 +264,25 @@ describe('names, time, catalog, permissions', () => {
     expect(formatClock(59_001)).toBe('01:00');
     expect(formatClock(remainingMs(1000, 5000))).toBe('00:00');
   });
-  it('the first work is described in data: 20 min, 10 + 10 questions, 30 points', () => {
-    expect(DEFAULT_WORKS[0]).toMatchObject({ title: 'Дәрігердің үшінші қаруы', durationSec: 1200, mcqCount: 10, openCount: 10, maxScore: 30 });
+  it('the first work is described in data: 20 min, 10 + 10 questions, 10 points', () => {
+    expect(DEFAULT_WORKS[0]).toMatchObject({ title: 'Дәрігердің үшінші қаруы', durationSec: 1200, mcqCount: 10, openCount: 10, maxScore: 10 });
   });
   it('staff permissions: all staff may view, only librarian and tech admin manage', () => {
     expect(PERMISSIONS['quiz.view']).toEqual(['librarian', 'deputy', 'director', 'tech_admin']);
     expect(PERMISSIONS['quiz.manage']).toEqual(['librarian', 'tech_admin']);
+  });
+});
+
+describe('10-point scale', () => {
+  it('one rubric level is worth 0.25 point, the open part is worth 5', () => {
+    expect([0, 1, 2].map(openPoints)).toEqual([0, 0.25, 0.5]);
+    expect(openPoints(2) * 10).toBe(5);
+  });
+  it('every total fits exactly one histogram bin, including 0 and 10', () => {
+    for (const total of [0, 0.25, 1.75, 2, 3.75, 4, 6.5, 8, 9.75, 10]) {
+      expect(HISTOGRAM_BINS.filter(([from, to]) => inBin(total, from, to))).toHaveLength(1);
+    }
+    expect(HISTOGRAM_BINS.find(([from, to]) => inBin(10, from, to))).toEqual([8, 10]);
+    expect(HISTOGRAM_BINS.find(([from, to]) => inBin(2, from, to))).toEqual([2, 4]);
   });
 });

@@ -186,14 +186,14 @@
               <p class="pre">{{ detail.attempt.answers[q.id] || '— нет ответа —' }}</p>
               <p v-if="q.reference" class="muted small">Эталон: {{ q.reference }}</p>
               <div v-if="detail.attempt.open[q.id]" class="grade">
-                <span class="badge" :class="badgeOf(detail.attempt.open[q.id].score)">{{ detail.attempt.open[q.id].score }} / 2</span>
+                <span class="badge" :class="badgeOf(detail.attempt.open[q.id].score)">{{ openPoints(detail.attempt.open[q.id].score) }} / {{ openPoints(2) }}</span>
                 <span class="muted small">{{ SOURCE[detail.attempt.open[q.id].source] || detail.attempt.open[q.id].source }}</span>
                 <span v-if="detail.attempt.open[q.id].needsReview" class="badge badge-warning">нужна проверка{{ detail.attempt.open[q.id].reviewReason ? `: ${detail.attempt.open[q.id].reviewReason}` : '' }}</span>
                 <p v-if="detail.attempt.open[q.id].feedback" class="small">{{ detail.attempt.open[q.id].feedback }}</p>
               </div>
               <div v-if="canManage && detail.attempt.status !== 'in_progress'" class="set-score">
                 <span class="small muted">Оценить вручную:</span>
-                <button v-for="s in [0, 1, 2]" :key="s" type="button" class="btn btn-sm" :class="detail.attempt.open[q.id]?.score === s ? 'btn-primary' : 'btn-secondary'" :disabled="busy || !hasComment" @click="act('score', { questionId: q.id, score: s })">{{ s }}</button>
+                <button v-for="s in [0, 1, 2]" :key="s" type="button" class="btn btn-sm" :class="detail.attempt.open[q.id]?.score === s ? 'btn-primary' : 'btn-secondary'" :disabled="busy || !hasComment" @click="act('score', { questionId: q.id, score: s })">{{ openPoints(s) }}</button>
               </div>
             </template>
           </li>
@@ -214,7 +214,7 @@ import { session } from '@/stores/session';
 import { toast } from '@/stores/ui';
 import { get, post, errorMessage } from '@/services/api';
 import { downloadCsv } from '@/lib/csv';
-import { formatClock } from '@/lib/quiz';
+import { formatClock, openPoints } from '@/lib/quiz';
 
 const STATUS = { in_progress: 'Проходит', submitted: 'Сдано', grading: 'Проверяется', graded: 'Проверено', needs_review: 'Нужна проверка', grading_error: 'Ошибка проверки' };
 const STATUS_CLASS = { graded: 'badge-success', needs_review: 'badge-warning', grading_error: 'badge-danger', grading: 'badge-info', submitted: 'badge-info' };
@@ -381,9 +381,9 @@ async function exportCsv() {
     { label: 'Класс', key: 'className' },
     { label: 'Шаңырақ', key: 'shanyrakName' },
     { label: 'Статус', value: (r) => STATUS[r.status] || r.status },
-    { label: 'Тест /10', key: 'mcqScore' },
-    { label: 'Открытые /20', key: 'openScore' },
-    { label: 'Итого /30', key: 'totalScore' },
+    { label: 'Тест /5', key: 'mcqScore' },
+    { label: 'Открытые /5', key: 'openScore' },
+    { label: 'Итого /10', key: 'totalScore' },
     { label: '%', key: 'percent' },
     { label: 'Время, с', key: 'durationSec' },
     { label: 'Начал', key: 'startedAt' },

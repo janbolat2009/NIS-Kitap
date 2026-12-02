@@ -4,18 +4,24 @@
 // administrator from a private file that is not part of the repository.
 //
 // Scoring (fixed by the task):
-//   multiple choice  1 point for the right option, 0 otherwise        (10 × 1 = 10)
-//   open question    0, 1 or 2 points (teacher criteria, Gemini check) (10 × 2 = 20)
-//   total            30, percent = total / 30 × 100
-// The 18–20 / 14–17 / 10–13 / 0–9 bands of the document describe the open part
-// (max 20) only and are never applied to the total.
+//   multiple choice  0.5 point for the right option, 0 otherwise      (10 × 0.5 = 5)
+//   open question    rubric level 0, 1 or 2 (teacher criteria, Gemini check);
+//                    one level is worth 0.25 point → 0 / 0.25 / 0.5    (10 × 0.5 = 5)
+//   total            10, percent = total / 10 × 100
+// All values are multiples of 0.25, so the sums are exact in floating point.
+// The 18–20 / 14–17 / 10–13 / 0–9 bands of the document describe the open part in
+// rubric levels (max 20) only and are never applied to the total.
 import { OFFICIAL_PROGRAM } from './birgeOfficial.js';
 import { cleanPersonName, publicShortName, compareClassNames } from './school.js';
 
 export const QUIZ_DURATION_SEC = 1200;
 export const OPEN_ANSWER_MAX = 1500;
-export const MCQ_POINTS = 1;
+export const QUIZ_MAX_SCORE = 10;
+export const MCQ_POINTS = 0.5;
+// Rubric levels of an open answer (0, 1, 2) and the points one level is worth.
 export const OPEN_MAX_POINTS = 2;
+export const OPEN_LEVEL_POINTS = 0.25;
+export const openPoints = (level) => (Number(level) || 0) * OPEN_LEVEL_POINTS;
 export const ATTEMPT_STATUSES = ['in_progress', 'submitted', 'grading', 'graded', 'needs_review', 'grading_error'];
 // Statuses after which the answers can no longer change.
 export const FINAL_STATUSES = ['submitted', 'grading', 'graded', 'needs_review', 'grading_error'];
@@ -35,7 +41,7 @@ export const DEFAULT_WORKS = Object.freeze([
     durationSec: QUIZ_DURATION_SEC,
     mcqCount: 10,
     openCount: 10,
-    maxScore: 30,
+    maxScore: QUIZ_MAX_SCORE,
     coverUrl: cover('2026-10'),
     birgeId: '2026-10',
     description: 'Дәрігердің жауапкершілігі мен адамға деген мейірімі туралы әңгіме бойынша тест.',
@@ -51,10 +57,10 @@ export function isRunId(value) {
 }
 
 export function maxScoreOf(questions = []) {
-  return questions.reduce((sum, q) => sum + (q.type === 'mcq' ? MCQ_POINTS : OPEN_MAX_POINTS), 0);
+  return questions.reduce((sum, q) => sum + (q.type === 'mcq' ? MCQ_POINTS : openPoints(OPEN_MAX_POINTS)), 0);
 }
 
-export function percentOf(total, max = 30) {
+export function percentOf(total, max = QUIZ_MAX_SCORE) {
   if (!max) return 0;
   return Math.round((Number(total) / max) * 1000) / 10;
 }
@@ -314,13 +320,15 @@ export function boardEntry(a) {
     mcq: a.mcqScore,
     open: a.openScore,
     total: a.totalScore,
-    max: a.maxScore || 30,
-    percent: percentOf(a.totalScore, a.maxScore || 30),
+    max: a.maxScore || QUIZ_MAX_SCORE,
+    percent: percentOf(a.totalScore, a.maxScore || QUIZ_MAX_SCORE),
     durationSec: a.durationSec ?? null,
   };
 }
 
-export const HISTOGRAM_BINS = Object.freeze([[0, 4], [5, 9], [10, 14], [15, 19], [20, 24], [25, 30]]);
+// Score bins of the 10-point scale: [from, to), the last one also includes 10.
+export const HISTOGRAM_BINS = Object.freeze([[0, 2], [2, 4], [4, 6], [6, 8], [8, 10]]);
+export const inBin = (total, from, to) => total >= from && (total < to || (to === QUIZ_MAX_SCORE && total <= to));
 
 /**
  * Builds the three rankings from the counted entries. Class and shanyrak totals are
@@ -328,7 +336,7 @@ export const HISTOGRAM_BINS = Object.freeze([[0, 4], [5, 9], [10, 14], [15, 19],
  * correction) changes every aggregate by exactly the difference and repeating the
  * same update changes nothing.
  */
-export function buildBoard(entries, { maxScore = 30 } = {}) {
+export function buildBoard(entries, { maxScore = QUIZ_MAX_SCORE } = {}) {
   const tie = (a, b) => cmpText(a.name, b.name) || cmpText(a.pid, b.pid);
   const students = rankBy(entries, (e) => e.total, tie).map(({ row, rank }) => ({ ...row, rank }));
 
@@ -369,7 +377,7 @@ export function buildBoard(entries, { maxScore = 30 } = {}) {
     (a, b) => cmpText(a.name, b.name),
   );
   const histogram = HISTOGRAM_BINS.map(([from, to]) => ({
-    from, to, count: entries.filter((e) => e.total >= from && e.total <= to).length,
+    from, to, count: entries.filter((e) => inBin(e.total, from, to)).length,
   }));
   const sum = entries.reduce((s, e) => s + e.total, 0);
   return {
