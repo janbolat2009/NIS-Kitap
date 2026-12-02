@@ -1,7 +1,6 @@
 // Texts of the public «Әдеби квиз» section (the staff page is in Russian, like the rest of /admin).
 export const quiz = {
   kz: {
-    nav: { quiz: 'Әдеби квиз' },
     quiz: {
       title: 'Әдеби квиз',
       lead: 'Шығарманы оқыдың ба? Тест және ашық сұрақтарға жауап беріп, сыныбың мен шаңырағыңа ұпай жина.',
@@ -184,7 +183,6 @@ export const quiz = {
     },
   },
   ru: {
-    nav: { quiz: 'Литературный квиз' },
     quiz: {
       title: 'Литературный квиз',
       lead: 'Прочитал произведение? Ответь на тестовые и открытые вопросы и принеси баллы своему классу и шаңыраку.',
@@ -367,7 +365,6 @@ export const quiz = {
     },
   },
   en: {
-    nav: { quiz: 'Literary quiz' },
     quiz: {
       title: 'Literary quiz',
       lead: 'Read the book? Answer test and open questions and earn points for your class and shanyrak.',

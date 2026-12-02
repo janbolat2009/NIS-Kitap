@@ -136,6 +136,7 @@
               <a v-if="b.readUrl" :href="b.readUrl" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">{{ t('birge.readOnline') }} ↗</a>
               <a v-if="b.officialUrl" :href="b.officialUrl" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">{{ t('birge.officialPost') }} ↗</a>
               <router-link v-if="b.catalogTitle" :to="`/book/${encodeURIComponent(b.catalogTitle)}`" class="btn btn-ghost btn-sm">{{ t('hundred.catalogPage') }}</router-link>
+              <router-link v-if="quizOf(b)" :to="`/quiz/${quizOf(b).id}`" class="btn btn-secondary btn-sm quiz-btn">{{ t('quiz.title') }}</router-link>
             </div>
 
             <div class="b-status">
@@ -222,6 +223,7 @@ import { errorMessage } from '@/services/api';
 import { loadProgram, loadMine, setBirgeStatus } from '@/services/birge';
 import { monthName } from '@/lib/birge';
 import { normalizeBookSearch } from '@/lib/bookSearch';
+import { DEFAULT_WORKS } from '@/lib/quiz';
 
 const locale = computed(() => currentLocale.value);
 const loading = ref(true);
@@ -287,6 +289,9 @@ const filtered = computed(() => {
   }[f.sort];
   return list.sort(by);
 });
+
+// «Әдеби квиз» of this book (its card links straight to the quiz of the work).
+const quizOf = (b) => DEFAULT_WORKS.find((w) => w.birgeId === b.id) || null;
 
 function resetFilters() {
   Object.assign(f, { q: '', year: '', month: '', grade: '', author: '', status: '' });
@@ -398,6 +403,7 @@ watch(() => [session.uid, session.ready], loadMyData, { immediate: true });
 .b-desc { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.5; }
 .b-meta { margin: 0; font-size: var(--fs-xs); }
 .b-links { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; }
+.b-links .quiz-btn { margin-left: 8px; }
 .b-status { display: grid; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .b-badges { display: flex; gap: 6px; flex-wrap: wrap; }
 .seg-status { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }

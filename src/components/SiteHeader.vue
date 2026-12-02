@@ -67,7 +67,6 @@ const links = [
   { to: '/100-kitap', label: 'nav.hundred' },
   { to: '/nis-birge-oqiyq', label: 'nav.birge' },
   { to: '/leaderboard', label: 'nav.leaderboard' },
-  { to: '/quiz', label: 'nav.quiz' },
   { to: '/about-us', label: 'nav.about' },
 ];
 const open = ref(false);
