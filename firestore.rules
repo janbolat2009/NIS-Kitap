@@ -57,6 +57,8 @@ service cloud.firestore {
     function can_audit_view() { return hasAny(['deputy', 'director', 'tech_admin']); }
     function can_birge_view() { return hasAny(['librarian', 'deputy', 'director', 'tech_admin']); }
     function can_birge_manage() { return hasAny(['librarian', 'tech_admin']); }
+    function can_quiz_view() { return hasAny(['librarian', 'deputy', 'director', 'tech_admin']); }
+    function can_quiz_manage() { return hasAny(['librarian', 'tech_admin']); }
     function can_students_class_change() { return hasAny(['tech_admin']); }
     function can_classes_manage() { return hasAny(['tech_admin']); }
     function can_settings_manage() { return hasAny(['tech_admin']); }
@@ -225,7 +227,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Everything else (rate_limits, reservation_locks, migration_*, birge_*) is server-only.
+    // ---------- «Әдеби квиз» ----------
+    // quiz_boards/{runId}: rankings of one testing session, built by the server
+    // (public names «Аты Ф.», class, shanyrak and scores only). The question bank,
+    // the answer key, attempts with answers and session hashes (quiz_banks,
+    // quiz_attempts, quiz_runs, quiz_works, quiz_name_locks) stay server-only.
+    match /quiz_boards/{runId} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Everything else (rate_limits, reservation_locks, migration_*, birge_*, quiz_*) is server-only.
     match /{document=**} {
       allow read, write: if false;
     }

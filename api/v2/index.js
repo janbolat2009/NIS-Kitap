@@ -34,6 +34,11 @@ import {
   publicProgram, myProgram, setMyStatus, staffData, staffLoan, fixRecord, saveBook, importOfficial, saveProject, birgeAudit,
 } from '../_lib/domain/birge.js';
 import { upsertMyReview, deleteMyReview, listReviews, moderateReview } from '../_lib/domain/reviews.js';
+import {
+  publicWorks, startAttempt, getAttempt, saveAnswers, submitAttempt, requestGrading, processQueue,
+  staffOverview, staffAttempt, getBankForStaff, importBank, saveReferences, createRun, setRunStatus,
+  setOpenScore, confirmReview, setExcluded, decideDuplicate, allowRetake, regrade, exportRows,
+} from '../_lib/domain/quiz.js';
 import { saveCatalogItem, claimReward, awardReward, decideIssue, listIssues } from '../_lib/domain/rewards.js';
 import {
   listStudents, studentDetail, listRoles, assignRole, getSettings, saveSchool, saveRules, settingsHistory, auditLog, reports, migrate, rollbackMigration,
@@ -49,8 +54,10 @@ async function runLibraryCron({ purgeInterviews = false } = {}) {
   ]);
   const [expired, offers, reminders, interviews] = actions.map((action) => action.status === 'fulfilled' ? action.value : null);
   const mail = await runLibraryNotices(school);
+  // «Әдеби квиз»: close attempts whose time is over and check queued answers.
+  const quiz = await processQueue({ budgetMs: 8000, limit: 3 }).catch(() => null);
   return {
-    ...expired, offers, reminders, mail,
+    ...expired, offers, reminders, mail, quiz,
     ...(purgeInterviews ? { interviewsPurged: interviews } : {}),
     taskErrors: actions.filter((action) => action.status === 'rejected').length,
   };
@@ -97,6 +104,29 @@ const ROUTES = [
   ['POST', 'admin/birge/books', 'birge.manage', ({ actor, body }) => saveBook(actor, body)],
   ['POST', 'admin/birge/import-official', 'birge.manage', ({ actor, body }) => importOfficial(actor, body)],
   ['POST', 'admin/birge/project', 'birge.manage', ({ actor, body }) => saveProject(actor, body)],
+
+  // ---------- «Әдеби квиз» (guest participants: the session token of the attempt) ----------
+  ['GET', 'quiz/works', 'public', () => publicWorks()],
+  ['POST', 'quiz/start', 'public', ({ body, req }) => startAttempt(body, req)],
+  ['GET', 'quiz/attempt', 'public', ({ query, req }) => getAttempt(query, req)],
+  ['POST', 'quiz/attempt/save', 'public', ({ body, req }) => saveAnswers(body, req)],
+  ['POST', 'quiz/attempt/submit', 'public', ({ body, req }) => submitAttempt(body, req)],
+  ['POST', 'quiz/attempt/grade', 'public', ({ body, req }) => requestGrading(body, req)],
+  ['GET', 'admin/quiz', 'quiz.view', ({ query }) => staffOverview(query)],
+  ['GET', 'admin/quiz/export', 'quiz.view', ({ query }) => exportRows(query)],
+  ['GET', 'admin/quiz/attempts/:id', 'quiz.view', ({ params }) => staffAttempt(params.id)],
+  ['POST', 'admin/quiz/process', 'quiz.view', () => processQueue()],
+  ['GET', 'admin/quiz/bank/:id', 'quiz.manage', ({ params }) => getBankForStaff(params.id)],
+  ['POST', 'admin/quiz/bank', 'quiz.manage', ({ actor, body }) => importBank(actor, body)],
+  ['POST', 'admin/quiz/bank/:id/references', 'quiz.manage', ({ actor, params, body }) => saveReferences(actor, params.id, body)],
+  ['POST', 'admin/quiz/runs', 'quiz.manage', ({ actor, body }) => createRun(actor, body)],
+  ['POST', 'admin/quiz/runs/:id/status', 'quiz.manage', ({ actor, params, body }) => setRunStatus(actor, params.id, body)],
+  ['POST', 'admin/quiz/attempts/:id/regrade', 'quiz.manage', ({ actor, params }) => regrade(actor, params.id)],
+  ['POST', 'admin/quiz/attempts/:id/score', 'quiz.manage', ({ actor, params, body }) => setOpenScore(actor, params.id, body)],
+  ['POST', 'admin/quiz/attempts/:id/confirm', 'quiz.manage', ({ actor, params, body }) => confirmReview(actor, params.id, body)],
+  ['POST', 'admin/quiz/attempts/:id/exclude', 'quiz.manage', ({ actor, params, body }) => setExcluded(actor, params.id, body)],
+  ['POST', 'admin/quiz/attempts/:id/duplicate', 'quiz.manage', ({ actor, params, body }) => decideDuplicate(actor, params.id, body)],
+  ['POST', 'admin/quiz/attempts/:id/retake', 'quiz.manage', ({ actor, params, body }) => allowRetake(actor, params.id, body)],
 
   // ---------- reviews & rewards ----------
   ['POST', 'reviews', 'verified', ({ actor, body }) => upsertMyReview(actor, body)],

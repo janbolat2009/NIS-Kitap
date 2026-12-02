@@ -42,6 +42,10 @@ export const PERMISSIONS = {
   // Handing over and taking back a book uses 'loans.manage'.
   'birge.view': ['librarian', 'deputy', 'director', 'tech_admin'],
   'birge.manage': ['librarian', 'tech_admin'],
+  // «Әдеби квиз»: results with names and answers (staff only); runs, question bank,
+  // reference answers, score corrections, exclusions and retakes.
+  'quiz.view': ['librarian', 'deputy', 'director', 'tech_admin'],
+  'quiz.manage': ['librarian', 'tech_admin'],
   // configuration
   'students.class_change': ['tech_admin'],
   'classes.manage': ['tech_admin'],
@@ -66,6 +70,8 @@ export const PERMISSION_LABELS = {
   'audit.view': 'Журнал действий сотрудников',
   'birge.view': '«NIS-пен бірге оқиық»: статистика и экспорт',
   'birge.manage': '«NIS-пен бірге оқиық»: программа, описание проекта, исправление записей',
+  'quiz.view': '«Әдеби квиз»: участники, ответы, оценки и выгрузка',
+  'quiz.manage': '«Әдеби квиз»: запуски, банк вопросов, эталоны, изменение баллов',
   'students.class_change': 'Перевод ученика в другой класс',
   'classes.manage': 'Соответствие «учебный год → класс → шаңырак»',
   'settings.manage': 'Правила начисления очков и настройки школы',

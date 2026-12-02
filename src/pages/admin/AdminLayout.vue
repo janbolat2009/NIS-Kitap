@@ -31,6 +31,7 @@ const ALL = [
   { to: '/admin/rewards', label: 'Поощрения', any: ['rewards.manage', 'rewards.issue', 'rewards.approve'] },
   { to: '/admin/classes', label: 'Классы и шаңыраки', any: ['classes.manage', 'students.view'] },
   { to: '/admin/birge', label: 'NIS-пен бірге оқиық', any: ['birge.view', 'birge.manage', 'loans.manage'] },
+  { to: '/admin/quiz', label: 'Әдеби квиз', any: ['quiz.view', 'quiz.manage'] },
   { to: '/admin/reports', label: 'Отчёты', any: ['reports.view', 'audit.view'] },
   { to: '/admin/statistics', labelKey: 'libraryStat.title', any: ['reports.view'] },
   { to: '/admin/settings', label: 'Настройки', any: ['settings.manage', 'roles.manage'] },

@@ -9,7 +9,7 @@
     "start-server": "cd server && node server.js",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:emulator": "firebase emulators:exec --only firestore,auth --project demo-niskitap \"vitest run tests/integration\"",
+    "test:emulator": "firebase emulators:exec --only firestore,auth --project demo-niskitap \"vitest run tests/integration --no-file-parallelism\"",
     "lint": "eslint src/lib src/stores src/services src/pages src/components src/directives api scripts tests",
     "typecheck": "vue-tsc --noEmit -p tsconfig.typecheck.json",
     "rules:build": "node scripts/build-firestore-rules.mjs",

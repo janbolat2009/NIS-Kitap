@@ -6,6 +6,7 @@ import { v4 } from './v4.js';
 import { v5 } from './v5.js';
 import { readingVerification } from './readingVerification.js';
 import { libraryFlow } from './libraryFlow.js';
+import { quiz } from './quiz.js';
 
 const LOCALE_KEY = 'nis_kitap_locale';
 
@@ -1006,6 +1007,7 @@ for (const loc of Object.keys(v4)) deepMerge(translations[loc], v4[loc]);
 for (const loc of Object.keys(v5)) deepMerge(translations[loc], v5[loc]);
 for (const loc of Object.keys(readingVerification)) deepMerge(translations[loc], readingVerification[loc]);
 for (const loc of Object.keys(libraryFlow)) deepMerge(translations[loc], libraryFlow[loc]);
+for (const loc of Object.keys(quiz)) deepMerge(translations[loc], quiz[loc]);
 
 /**
  * Функция перевода t(key)
