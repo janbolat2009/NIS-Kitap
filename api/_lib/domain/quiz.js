@@ -137,7 +137,8 @@ export async function publicWorks() {
     works: works.map((w) => ({
       id: w.id, title: w.title, author: w.author, language: w.language, description: w.description || '',
       coverUrl: w.coverUrl || '', durationSec: w.durationSec, mcqCount: w.mcqCount, openCount: w.openCount,
-      maxScore: w.maxScore, ready: w.ready,
+      // Derived from the counts: the stored card may come from an import made on an older scale.
+      maxScore: (w.mcqCount || 0) * MCQ_POINTS + (w.openCount || 0) * OPEN_MAX_POINTS * OPEN_LEVEL_POINTS, ready: w.ready,
       run: publicRun(currentRun(runs, w.id)),
       runs: runs.filter((r) => r.workId === w.id && r.status !== 'draft')
         .sort((a, b) => String(b.openedAt || '').localeCompare(String(a.openedAt || ''))).map(publicRun),
