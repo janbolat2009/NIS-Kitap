@@ -42,7 +42,7 @@ describe('AI search API', () => {
     const res = mockRes();
     await handler({ method: 'POST', headers: { 'x-user-email': 'someone@school.kz' }, body: { prompt: 'Абай', userEmail: 'someone@school.kz' } }, res);
     expect(res.statusCode).toBe(401);
-  });
+  }, 30000); // first import of the API loads firebase-admin
 
   it('returns only books that exist in the NIS Kitap catalog', async () => {
     const { default: handler } = await import('../api/gemini/search.js');
