@@ -217,7 +217,7 @@ const { loading, searchQuery, sortBy, filtered, visible, loadMore } = useBookLis
 .genre-heading {
   margin: 0 0 6px;
   font-size: 32px;
-  font-weight: 800;
+  font-weight: 740;
   letter-spacing: -0.02em;
   color: var(--text-1);
 }

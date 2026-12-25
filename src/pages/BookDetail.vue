@@ -371,11 +371,11 @@ onBeforeUnmount(() => {
 .cover-sk { aspect-ratio: 2 / 3; border-radius: 6px 14px 14px 6px; }
 .title { font-size: clamp(1.45rem, 2.3vw + 0.55rem, 2.9rem); margin: 5px 0 6px; overflow-wrap: anywhere; }
 .author { font-size: var(--fs-md); color: var(--text-2); }
-.reserve-jump { display: inline-block; margin-top: 8px; font-size: var(--fs-sm); font-weight: 640; padding: 4px 0; }
+.reserve-jump { display: inline-block; margin-top: 8px; font-size: var(--fs-sm); font-weight: 600; padding: 4px 0; }
 .meta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
 .meta dt { font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; letter-spacing: 0.06em; }
-.meta dd { margin: 2px 0 0; font-weight: 550; }
-.h3 { font-size: var(--fs-md); font-weight: 710; margin-bottom: 12px; }
+.meta dd { margin: 2px 0 0; font-weight: 600; }
+.h3 { font-size: var(--fs-md); font-weight: 740; margin-bottom: 12px; }
 .fund, .status { padding-top: 18px; border-top: 1px solid var(--line); }
 .counters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 16px; }
 .counters div { padding: 12px; border-radius: var(--r-md); background: var(--surface-2); }

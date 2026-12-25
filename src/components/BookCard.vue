@@ -76,7 +76,7 @@ const genres = computed(() => {
 }
 .card-body { display: flex; flex: 1; flex-direction: column; gap: 7px; padding: clamp(10px, 1.45vw, 16px); }
 .availability-badge { align-self: flex-start; font-size: 0.69rem; }
-.book-title { font-size: 1.04rem; font-weight: 760; overflow-wrap: anywhere; }
+.book-title { font-size: 1.04rem; font-weight: 740; overflow-wrap: anywhere; }
 .book-author { color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .genre-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .genre-pills .badge { font-size: 0.69rem; white-space: normal; overflow-wrap: anywhere; }

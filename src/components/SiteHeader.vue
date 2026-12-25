@@ -96,7 +96,7 @@ function disableMenu(element) { element.inert = true; }
 const desktopMenu = window.matchMedia('(min-width: 1261px)');
 const onMenuResize = (event) => { if (event.matches) open.value = false; };
 onMounted(() => {
-  onScroll();
+  requestAnimationFrame(onScroll); // together with the first frame, not in the middle of rendering
   window.addEventListener('scroll', onScroll, { passive: true });
   desktopMenu.addEventListener('change', onMenuResize);
 });
@@ -133,7 +133,7 @@ watch(() => route.fullPath, () => { open.value = false; });
   color: var(--text-2);
   text-decoration: none;
   font-size: var(--fs-sm);
-  font-weight: 550;
+  font-weight: 600;
   transition: color var(--dur-1) ease, background-color var(--dur-1) ease;
 }
 .nav-link::after {
@@ -202,7 +202,7 @@ watch(() => route.fullPath, () => { open.value = false; });
 }
 .m-links { display: grid; gap: 3px; padding-bottom: 8px; }
 .m-link { display: flex; align-items: center; min-height: 44px; padding: 7px 11px; color: var(--text-1); text-decoration: none; font-weight: 610; border-radius: var(--r-sm); }
-.m-link.router-link-exact-active { background: var(--accent-soft); color: var(--accent-text); font-weight: 720; }
+.m-link.router-link-exact-active { background: var(--accent-soft); color: var(--accent-text); font-weight: 700; }
 .m-link:is(:hover, :active) { background: var(--accent-soft); color: var(--accent-text); }
 .m-row { display: flex; flex-direction: column; gap: 7px; padding: 10px 3px; border-top: 1px solid var(--line); }
 .m-row:not(.m-row-col) { flex-direction: row; align-items: center; justify-content: space-between; }

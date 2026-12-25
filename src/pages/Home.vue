@@ -211,7 +211,7 @@ async function runSearch() {
   max-width: 21ch;
   color: var(--text-1);
   font-size: clamp(2rem, 1.1rem + 2.65vw, 3.4rem);
-  font-weight: 790;
+  font-weight: 740;
   letter-spacing: -0.035em;
   line-height: 1.06;
   text-wrap: balance;

@@ -18,9 +18,13 @@ export function searchBooks(books, query) {
   return words.length ? books.filter((b) => words.every((word) => bookSearchText(b).includes(word))) : books;
 }
 
-// One shared collator: localeCompare(…, 'ru') sets one up again on every comparison.
-const collator = new Intl.Collator('ru');
-export const compareTitles = (a, b) => collator.compare(a.title || '', b.title || '');
+// One shared collator, made on the first sort: localeCompare(…, 'ru') sets one up again
+// on every comparison.
+let collator = null;
+export const compareTitles = (a, b) => {
+  collator ??= new Intl.Collator('ru');
+  return collator.compare(a.title || '', b.title || '');
+};
 
 const SORTERS = {
   title: compareTitles,

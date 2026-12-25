@@ -118,7 +118,7 @@ function sampleCover(event) {
 }
 .jacket-type::before { content: ''; width: 22px; border-top: 1px solid #fff9; margin-bottom: 4px; }
 .jacket-title, .jacket-author { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.jacket-title { font: 780 clamp(0.78rem, 0.5rem + 0.5vw, 1.05rem) / 1.17 var(--font-heading); -webkit-line-clamp: 4; }
+.jacket-title { font: 740 clamp(0.78rem, 0.5rem + 0.5vw, 1.05rem) / 1.17 var(--font-heading); -webkit-line-clamp: 4; }
 .jacket-author { color: #fff1e0; font-size: 0.65rem; -webkit-line-clamp: 2; }
 .jacket-large { --jacket-depth: 15px; padding: 19px 29px 22px 18px; border-radius: var(--r-lg); }
 .jacket-large .jacket-object { width: min(100%, 205px); }

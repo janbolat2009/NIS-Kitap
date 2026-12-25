@@ -8,9 +8,11 @@ buildCatalog(fileURLToPath(new URL('.', import.meta.url)));
 // Tells public/theme-init.js which hashed files a catalog or book page will need, so
 // they are requested together with the main bundle instead of after it has run.
 function pagePreloads() {
+  let base = '/';
   return {
     name: 'nk-page-preloads',
     apply: 'build',
+    configResolved(config) { base = config.base; },
     transformIndexHtml: {
       order: 'post',
       handler(html, { bundle }) {
@@ -24,8 +26,14 @@ function pagePreloads() {
           return [...new Set([...js, ...css])];
         };
         const content = JSON.stringify({ data: data?.fileName, catalog: page('Catalog'), book: page('BookDetail') });
-        // Before theme-init.js, which reads it.
-        return html.replace('<script src=', `<meta name="nk-preload" content='${content}' />\n    <script src=`);
+        // The fonts every page needs: with them the first text is laid out once, not twice.
+        // They stand after the scripts, which must not wait for them.
+        const fonts = files
+          .filter((f) => f.type === 'asset' && f.names?.some((n) => /^(manrope|montserrat)-(latin|cyrillic)-wght-normal\.woff2$/.test(n)))
+          .map((f) => `<link rel="preload" as="font" type="font/woff2" fetchpriority="low" crossorigin href="${base}${f.fileName}" />\n  `);
+        // Before theme-init.js, which reads the list.
+        return html.replace('<script src=', `<meta name="nk-preload" content='${content}' />\n    <script src=`)
+          .replace('</head>', `  ${fonts.join('')}</head>`);
       },
     },
   };

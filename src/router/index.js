@@ -96,6 +96,10 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   async scrollBehavior(to, from, saved) {
+    // A page that has just loaded is at the top already. Scrolling it there anyway
+    // makes the browser lay out the half-built page once more.
+    const first = !from.matched.length;
+    if (saved && !saved.top) return first ? false : saved;
     if (saved) {
       await waitForHeight(saved.top + window.innerHeight);
       return router.currentRoute.value.fullPath === to.fullPath ? saved : false;
@@ -105,7 +109,7 @@ const router = createRouter({
       if (router.currentRoute.value.fullPath !== to.fullPath) return false;
       if (el) return { el, top: 80, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' };
     }
-    if (to.path === from.path) return false;
+    if (first || to.path === from.path) return false;
     return { top: 0 };
   },
 });

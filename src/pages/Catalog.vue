@@ -485,7 +485,7 @@ export default {
 
 .catalog-title {
   font-size: 38px;
-  font-weight: 800;
+  font-weight: 740;
   letter-spacing: -0.02em;
   margin: 0 0 10px;
   color: var(--text-1);
@@ -534,7 +534,7 @@ export default {
   color: var(--text-1);
   font-family: inherit;
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 600;
   outline: none;
 }
 .catalog-search::-webkit-search-cancel-button { appearance: none; }
