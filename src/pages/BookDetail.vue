@@ -131,6 +131,7 @@ import { useRoute, useRouter } from 'vue-router';
 import BookCover from '@/components/BookCover.vue';
 import BookCard from '@/components/BookCard.vue';
 import { similarBooks } from '@/lib/similarBooks';
+import { useBookTitle } from '@/lib/pageTitle';
 import { t, currentLocale } from '@/i18n';
 import { session } from '@/stores/session';
 import { openLogin, toast } from '@/stores/ui';
@@ -152,6 +153,7 @@ function goBack() {
   else router.push('/catalog');
 }
 const book = ref(null);
+useBookTitle(book);
 const loading = ref(true);
 const av = ref(null);
 const queue = ref(null);

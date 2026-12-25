@@ -110,6 +110,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { fitOpenBookFor } from '@/lib/bookFit';
+import { useBookTitle } from '@/lib/pageTitle';
 import { useRoute } from 'vue-router';
 import HundredCover from '@/components/HundredCover.vue';
 import ReadingInterview from '@/components/ReadingInterview.vue';
@@ -125,6 +126,7 @@ import {
 
 const route = useRoute();
 const entry = ref(null);
+useBookTitle(entry);
 const loading = ref(true);
 const progress = ref(null);
 const availability = ref(null);
