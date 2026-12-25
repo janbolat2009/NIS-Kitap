@@ -1,5 +1,5 @@
 <template>
-  <div class="home">
+  <div class="home" :class="{ whole: route.hash }">
     <section class="hero container">
       <div class="hero-panel">
         <div class="hero-text rise-in">
@@ -70,7 +70,7 @@
 
     <RecommendedBooks class="section-space container" />
 
-    <section id="genres-section" class="section-space container" aria-labelledby="genres-title">
+    <section id="genres-section" class="section-space container later" aria-labelledby="genres-title">
       <div class="section-head">
         <div>
           <h2 id="genres-title">{{ t('genres.title') }}</h2>
@@ -94,12 +94,12 @@
       </ul>
     </section>
 
-    <section class="section-space container">
+    <section class="section-space container later">
       <h2 class="section-title">{{ t('home.languages') }}</h2>
       <LanguageLinks />
     </section>
 
-    <section id="how-to" class="section-space container">
+    <section id="how-to" class="section-space container later">
       <h2 class="section-title">{{ t('home.stepsTitle') }}</h2>
       <ol class="steps">
         <li v-for="(s, i) in steps" :key="i" class="step">
@@ -114,6 +114,7 @@
 
 <script setup>
 import { computed, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import GenreIcon from '@/components/GenreIcon.vue';
 import LanguageLinks from '@/components/LanguageLinks.vue';
 import OpeningBook from '@/components/OpeningBook.vue';
@@ -127,6 +128,7 @@ import { getBookId } from '@/lib/bookId';
 import stats from '@/generated/catalog-meta.json';
 import { canPerformSearch, formatResetDateTime } from '@/services/geminiLimitService';
 
+const route = useRoute();
 const locale = currentLocale;
 const q = ref('');
 const results = ref([]);
@@ -197,6 +199,9 @@ async function runSearch() {
 .home { padding-bottom: clamp(44px, 7vw, 88px); }
 .hero { padding-top: clamp(18px, 4.2vw, 60px); }
 .section-space { margin-top: clamp(38px, 6vw, 76px); }
+/* Sections far below the first screen are laid out when the reader gets near them. Not
+   with an anchor in the address: scrolling to it needs the real heights. */
+.home:not(.whole) > .later { content-visibility: auto; contain-intrinsic-size: auto 900px; }
 
 .hero-panel {
   display: grid;

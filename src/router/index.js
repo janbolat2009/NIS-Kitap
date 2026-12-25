@@ -73,7 +73,7 @@ function waitForAnchor(hash) {
       const target = find();
       if (target) finish(target);
     });
-    const timeout = setTimeout(() => finish(null), 1000);
+    const timeout = setTimeout(() => finish(null), 5000); // a busy phone draws the page slowly
     observer.observe(document.querySelector('#main') || document.body, { childList: true, subtree: true });
   });
 }
