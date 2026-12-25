@@ -13,6 +13,8 @@
 // A reservation holds one copy (held + 1) but is NOT counted as issued until the
 // librarian confirms the hand-over.
 
+import { secureRandom } from './workflow.js';
+
 export const STATUSES = ['requested', 'ready', 'issued', 'returned', 'cancelled', 'expired'];
 export const HOLDING = ['requested', 'ready'];
 export const OPEN = ['requested', 'ready', 'issued'];
@@ -89,7 +91,7 @@ export function addHours(date, hours) {
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-export function reservationCode(random = Math.random) {
+export function reservationCode(random = secureRandom) {
   let tail = '';
   for (let i = 0; i < 6; i += 1) tail += CODE_ALPHABET[Math.floor(random() * CODE_ALPHABET.length)];
   return `NK-${tail}`;

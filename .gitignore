@@ -72,3 +72,6 @@ scratch/
 
 # Private quiz banks (answer keys) — imported through /admin/quiz, never committed
 /private/
+
+# Written by scripts/build-catalog.mjs on every Vite start
+src/generated/

@@ -62,10 +62,10 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed } from 'vue';
 import LanguageLinks from '@/components/LanguageLinks.vue';
 import { t, currentLocale } from '@/i18n';
-import { getBooks, getUniqueGenres } from '@/services/bookService';
+import catalogMeta from '@/generated/catalog-meta.json';
 
 const values = ['valAi', 'valBooking', 'valTrilingual', 'valApple'];
 const team = [
@@ -73,18 +73,9 @@ const team = [
   { name: 'Бекболатов Жаңбыржан Сәрсенұлы', role: 'director' },
   { name: 'Нурышева Ардак Каироллиновна', role: 'academicHead' },
 ];
-const stats = ref(null);
+const stats = { books: catalogMeta.books, genres: catalogMeta.genres.length };
 const numberFormat = computed(() => new Intl.NumberFormat(currentLocale.value === 'kz' ? 'kk-KZ' : currentLocale.value));
 const format = (number) => numberFormat.value.format(number);
-
-onMounted(async () => {
-  try {
-    const books = await getBooks();
-    if (books.length) stats.value = { books: books.length, genres: getUniqueGenres(books).length };
-  } catch {
-    stats.value = null;
-  }
-});
 </script>
 
 <style scoped>

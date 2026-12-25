@@ -59,6 +59,9 @@ onBeforeUnmount(() => observer?.disconnect());
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 24px;
 }
+/* Covers outside the screen are not painted: a long list scrolls like a short one.
+   204px is the height of a cover without the padding around it. */
+.books-grid :deep(.jacket) { content-visibility: auto; contain-intrinsic-height: auto 204px; }
 .load-more-row {
   display: flex;
   justify-content: center;

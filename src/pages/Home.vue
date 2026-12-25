@@ -18,8 +18,8 @@
       </div>
       <div class="hero-index">
         <dl class="hero-stats">
-          <div v-if="stats"><dt class="tabular">{{ fmt(stats.books) }}</dt><dd>{{ t('home.statBooks') }}</dd></div>
-          <div v-if="stats"><dt class="tabular">{{ fmt(stats.copies) }}</dt><dd>{{ t('home.statCopies') }}</dd></div>
+          <div><dt class="tabular">{{ fmt(stats.books) }}</dt><dd>{{ t('home.statBooks') }}</dd></div>
+          <div><dt class="tabular">{{ fmt(stats.copies) }}</dt><dd>{{ t('home.statCopies') }}</dd></div>
         </dl>
         <router-link to="/100-kitap" class="hero-project">
           {{ t('home.ctaHundred') }} <span class="arrow" aria-hidden="true" />
@@ -52,7 +52,7 @@
         <p v-if="searchError" class="notice notice-warning" role="alert">{{ searchError }}</p>
         <ol v-if="results.length" class="results rise-in">
           <li v-for="b in results" :key="b.title + b.author">
-            <router-link :to="`/book/${encodeURIComponent(b.title)}`" class="result">
+            <router-link :to="{ name: 'BookDetail', params: { title: b.title }, query: { id: getBookId(b) } }" class="result">
               <span class="result-cover" :style="{ background: coverColor(b.title) }">{{ initial(b.title) }}</span>
               <span class="result-body">
                 <strong>{{ b.title }}</strong>
@@ -113,7 +113,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, shallowRef } from 'vue';
+import { computed, ref } from 'vue';
 import GenreIcon from '@/components/GenreIcon.vue';
 import LanguageLinks from '@/components/LanguageLinks.vue';
 import OpeningBook from '@/components/OpeningBook.vue';
@@ -122,12 +122,12 @@ import RecommendedBooks from '@/components/RecommendedBooks.vue';
 import { t, currentLocale } from '@/i18n';
 import { session } from '@/stores/session';
 import { openLogin } from '@/stores/ui';
-import { CANONICAL_GENRE_MAP, getBooks, getUniqueGenres, searchAi } from '@/services/bookService';
+import { CANONICAL_GENRE_MAP } from '@/config/genres';
+import { getBookId } from '@/lib/bookId';
+import stats from '@/generated/catalog-meta.json';
 import { canPerformSearch, formatResetDateTime } from '@/services/geminiLimitService';
 
 const locale = currentLocale;
-const stats = ref(null);
-const catalogGenres = shallowRef([]);
 const q = ref('');
 const results = ref([]);
 const searching = ref(false);
@@ -148,8 +148,8 @@ const chips = computed(() => ({
 
 const canonicalGenres = Object.values(CANONICAL_GENRE_MAP);
 const genres = computed(() => {
-  const active = new Set(catalogGenres.value.map((g) => g.key));
-  return [...catalogGenres.value, ...canonicalGenres.filter((g) => !active.has(g.key))];
+  const active = new Set(stats.genres.map((g) => g.key));
+  return [...stats.genres, ...canonicalGenres.filter((g) => !active.has(g.key))];
 });
 const genreLabel = (g) => {
   const meta = CANONICAL_GENRE_MAP[g.key];
@@ -179,6 +179,7 @@ async function runSearch() {
   searching.value = true;
   searched.value = true;
   try {
+    const { searchAi } = await import('@/services/aiSearch');
     results.value = (await searchAi(q.value.trim(), session.email)).slice(0, 12);
   } catch (err) {
     results.value = [];
@@ -190,16 +191,6 @@ async function runSearch() {
     tick.value += 1;
   }
 }
-
-onMounted(() => {
-  getBooks().then((books) => {
-    if (!books.length) return;
-    stats.value = { books: books.length, copies: books.reduce((s, b) => s + (Number(b.copies) || 0), 0) };
-    catalogGenres.value = getUniqueGenres(books);
-  }).catch(() => {
-    catalogGenres.value = [];
-  });
-});
 </script>
 
 <style scoped>

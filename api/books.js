@@ -40,9 +40,6 @@ export default function handler(req, res) {
     return res.status(200).end();
   }
 
-  const books = loadBooks();
-  const includeHidden = req.query?.all === 'true';
-  const visibleBooks = includeHidden ? books : books.filter((b) => b.visible !== false);
-  return res.status(200).json(visibleBooks);
+  return res.status(200).json(loadBooks().filter((b) => b.visible !== false));
 }
 

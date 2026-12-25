@@ -5,6 +5,7 @@ import { adminConfigured } from '../_lib/admin.js';
 import { requireVerified } from '../_lib/auth.js';
 import { rateLimit } from '../_lib/rateLimit.js';
 import { setCommonHeaders } from '../_lib/http.js';
+import { askGeminiJson } from '../_lib/geminiJson.js';
 import { eligibleEmail } from '../../src/lib/roles.js';
 
 // Stopwords in Kazakh, Russian, and English that distort book search relevance
@@ -214,7 +215,7 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     // Status only. Usage of a particular person is never returned by e-mail.
-    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
     return res.status(200).json({
       status: 'OK',
       hasApiKey: !!apiKey,
@@ -258,6 +259,15 @@ export default async function handler(req, res) {
     });
   }
 
+  // A request that cannot be answered must not use up one of the weekly searches.
+  const prompt = body?.prompt || body?.query || '';
+  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+    return res.status(400).json({ error: 'Поле "prompt" обязательно' });
+  }
+  if (prompt.length > 500) {
+    return res.status(400).json({ error: 'prompt_too_long' });
+  }
+
   // 2. CHECK 3-REQUESTS-PER-WEEK LIMIT WITH AUTOMATIC 7-DAY RESET
   // Stored in Firestore (rate_limits) when the server has credentials, so the
   // limit holds across serverless instances; otherwise per instance.
@@ -274,16 +284,8 @@ export default async function handler(req, res) {
     });
   }
 
-  const prompt = body?.prompt || body?.query || '';
-  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
-    return res.status(400).json({ error: 'Поле "prompt" обязательно' });
-  }
-  if (prompt.length > 500) {
-    return res.status(400).json({ error: 'prompt_too_long' });
-  }
-
   const cleanPrompt = prompt.trim();
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   const userLang = detectQueryLanguage(cleanPrompt);
 
   // 1. Multilingual Tokenization with strict stopword stripping
@@ -401,7 +403,7 @@ export default async function handler(req, res) {
 
   // 3. Gemini AI Semantic Reranking & Personalized Insight
   let aiRerankedBooks = null;
-  let activeModel = 'gemini-2.0-flash';
+  let activeModel = '';
 
   if (apiKey && topCandidates.length > 0) {
     try {
@@ -439,40 +441,10 @@ TASK:
   ]
 }`;
 
-      const models = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-flash'];
-      let response = null;
-
-      for (const m of models) {
-        try {
-          response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${apiKey}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: systemPrompt }] }],
-                generationConfig: {
-                  temperature: 0.2,
-                  maxOutputTokens: 800,
-                },
-              }),
-            }
-          );
-          if (response.ok) {
-            activeModel = m;
-            break;
-          }
-        } catch {
-          // try next model
-        }
-      }
-
-      if (response && response.ok) {
-        const data = await response.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const cleanedJson = rawText.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
-        const parsed = JSON.parse(cleanedJson);
-
+      const answer = await askGeminiJson({ apiKey, prompt: systemPrompt });
+      if (answer) {
+        activeModel = answer.model;
+        const parsed = answer.json;
         const items = Array.isArray(parsed) ? parsed : (parsed?.results && Array.isArray(parsed.results) ? parsed.results : []);
 
         if (items.length > 0) {

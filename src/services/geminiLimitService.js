@@ -1,5 +1,3 @@
-import axios from 'axios';
-
 export const WEEKLY_SEARCH_LIMIT = 3;
 export const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -173,31 +171,6 @@ export function recordSearch(email, serverLimit = null) {
 
   saveLocalLimit(email, updated);
   return updated;
-}
-
-/**
- * Fetches authoritative limit quota from server
- */
-export async function syncServerLimit(email) {
-  if (!email) return null;
-  try {
-    const res = await axios.get(`/api/gemini/limit?email=${encodeURIComponent(email)}`, { timeout: 3500 });
-    if (res.data && typeof res.data.used === 'number') {
-      const serverData = res.data;
-      const info = {
-        isLoggedIn: true,
-        email,
-        limit: WEEKLY_SEARCH_LIMIT,
-        used: serverData.used,
-        remaining: Math.max(0, WEEKLY_SEARCH_LIMIT - serverData.used),
-        resetAt: serverData.resetAt,
-        cycleStartedAt: serverData.cycleStartedAt,
-      };
-      saveLocalLimit(email, info);
-      return info;
-    }
-  } catch {}
-  return getLocalLimit(email);
 }
 
 /**

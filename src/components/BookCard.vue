@@ -1,7 +1,7 @@
 <template>
   <router-link
     class="apple-book-card"
-    :to="{ name: 'BookDetail', params: { title: book.title } }"
+    :to="bookRoute(book)"
     :aria-label="book.author ? `${book.title} — ${book.author}` : book.title"
     @click="$emit('select', book)"
   >
@@ -27,6 +27,7 @@
 <script setup>
 import { computed } from 'vue';
 import BookCover from '@/components/BookCover.vue';
+import { bookRoute } from '@/services/bookService';
 import { t } from '@/i18n';
 
 const props = defineProps({ book: { type: Object, required: true } });

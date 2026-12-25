@@ -209,7 +209,11 @@ function match(pattern, path) {
   for (let i = 0; i < p.length; i += 1) {
     if (p[i].startsWith(':')) {
       if (!s[i]) return null;
-      params[p[i].slice(1)] = decodeURIComponent(s[i]);
+      try {
+        params[p[i].slice(1)] = decodeURIComponent(s[i]);
+      } catch {
+        return null; // malformed escape such as «%zz»: no such address
+      }
     } else if (p[i] !== s[i]) return null;
   }
   return params;

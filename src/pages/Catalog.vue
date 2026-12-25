@@ -157,26 +157,21 @@
       @reset="resetAllFilters"
     />
 
-    <!-- Register Modal -->
-
-    <!-- Profile Modal -->
-
-    <!-- Footer -->
   </div>
 </template>
 
 <script>
-import { watch as watchShell } from 'vue';
-import { openLogin } from '@/stores/ui';
 import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BookGrid from '@/components/BookGrid.vue';
 import FilterModal from '@/components/FilterModal.vue';
 import ActiveFilters from '@/components/ActiveFilters.vue';
-import { normalizeBookSearch } from '@/lib/bookSearch';
-import { getBooks, matchLanguage, matchGenre, getUniqueGenres } from '@/services/bookService';
+import catalogMeta from '@/generated/catalog-meta.json';
+import { searchBooks, sortBooks } from '@/lib/bookSearch';
+import { getBooks, loadedBooks, matchLanguage, matchGenre } from '@/services/bookService';
 import { t } from '@/i18n';
-import { bindSessionRefs } from '@/stores/session';
+
+let lastView = { path: '', pages: 1, sortBy: 'default' };
 
 export default {
   name: 'Catalog',
@@ -189,63 +184,36 @@ export default {
     const route = useRoute();
     const router = useRouter();
 
-    const isLoggedIn = ref(false);
-    const userEmail = ref('');
-    const userName = ref('');
-    const userAvatar = ref('');
-
-    const showRegister = ref(false);
-    watchShell(showRegister, (v) => { if (v) { openLogin(); showRegister.value = false; } });
-    const showProfile = ref(false);
     const showFilterModal = ref(false);
 
-    const allBooks = shallowRef([]);
-    const loading = ref(true);
+    // Already loaded on an earlier page: shown at once, without a skeleton.
+    const allBooks = shallowRef(loadedBooks());
+    const loading = ref(!allBooks.value.length);
 
-    const searchQuery = ref('');
-    const activeGenre = ref('');
-    const activeLanguage = ref('');
+    const queryText = (value) => (typeof value === 'string' ? value : '');
+    const searchQuery = ref(queryText(route.query.q));
+    const activeGenre = ref(queryText(route.query.genre));
+    const activeLanguage = ref(queryText(route.query.lang));
     // «Есть свободные»: catalog copies > 0 — the same rule as the badge on BookCard.
-    const onlyAvailable = ref(false);
+    const onlyAvailable = ref(route.query.avail === '1');
     const sortBy = ref('default');
     const filterButton = ref(null);
 
     const pageSize = ref(24);
-    const currentPage = ref(1);
+    // «Back» from a book returns to the same place, so the list must be as long as it was.
+    const returning = lastView.path === route.fullPath && window.history.state?.scroll;
+    const currentPage = ref(returning ? lastView.pages : 1);
+    if (returning) sortBy.value = lastView.sortBy;
+    let listPath = route.fullPath;
+    watch(() => route.fullPath, (path) => { if (route.name === 'Catalog') listPath = path; });
+    onBeforeUnmount(() => { lastView = { path: listPath, pages: currentPage.value, sortBy: sortBy.value }; });
 
     const catalogSearchInput = ref(null);
 
-    const genreList = computed(() => {
-      const dynamicGenres = getUniqueGenres(allBooks.value);
-      if (!dynamicGenres || dynamicGenres.length === 0) {
-        return [
-          { value: 'Саморазвитие', label: t('genres.selfDevelopment'), count: 0 },
-          { value: 'Приключения', label: t('genres.adventure'), count: 0 },
-          { value: 'Фантастика', label: t('genres.fantastica'), count: 0 },
-          { value: 'Фэнтези', label: t('genres.fantasy'), count: 0 },
-          { value: 'Детектив', label: t('genres.detective'), count: 0 },
-          { value: 'Биография', label: t('genres.biography'), count: 0 },
-          { value: 'Романтика', label: t('genres.romantica'), count: 0 },
-          { value: 'Поэзия', label: t('genres.poetry'), count: 0 },
-        ];
-      }
-
-      return dynamicGenres.map((g) => {
-        let localized = g.label;
-        if (g.key && t(`genres.${g.key}`)) {
-          const loc = t(`genres.${g.key}`);
-          if (loc && !loc.startsWith('genres.')) {
-            localized = loc;
-          }
-        }
-        return {
-          key: g.key,
-          value: g.value,
-          label: localized,
-          count: g.count,
-        };
-      });
-    });
+    const genreList = computed(() => catalogMeta.genres.map(({ key, value, label, count }) => {
+      const localized = t(`genres.${key}`);
+      return { key, value, count, label: localized && !localized.startsWith('genres.') ? localized : label };
+    }));
 
     const languageList = computed(() => [
       { value: 'Русский', label: t('catalog.langRu') },
@@ -265,38 +233,15 @@ export default {
       return found ? found.label : val;
     };
 
-    // Auth state comes only from Firebase (src/stores/session.js).
-    bindSessionRefs({ isLoggedIn, userEmail, userName, userAvatar });
-
     onMounted(async () => {
-
-      // 2. Чтение query-параметров роутера
-      if (route.query.genre) {
-        activeGenre.value = route.query.genre;
-      }
-      if (route.query.lang) {
-        activeLanguage.value = route.query.lang;
-      }
-      if (typeof route.query.q === 'string') {
-        searchQuery.value = route.query.q;
-        lastWrittenQ = route.query.q;
-      }
-      onlyAvailable.value = route.query.avail === '1';
-
-      // 3. Загрузка книг через bookService
-      try {
-        allBooks.value = await getBooks();
-      } catch (err) {
-        console.error('Ошибка загрузки каталога:', err);
-      } finally {
-        loading.value = false;
-      }
+      allBooks.value = await getBooks();
+      loading.value = false;
     });
 
     watch(
       () => route.query.genre,
       (newGenre) => {
-        activeGenre.value = newGenre || '';
+        activeGenre.value = queryText(newGenre);
         currentPage.value = 1;
       }
     );
@@ -304,7 +249,7 @@ export default {
     watch(
       () => route.query.lang,
       (newLang) => {
-        activeLanguage.value = newLang || '';
+        activeLanguage.value = queryText(newLang);
         currentPage.value = 1;
       }
     );
@@ -332,7 +277,7 @@ export default {
     watch([searchQuery, sortBy, onlyAvailable], () => { currentPage.value = 1; });
 
     // ---- URL sync: the address always describes the visible list (shareable, survives «back»).
-    let lastWrittenQ = '';
+    let lastWrittenQ = searchQuery.value;
     let qTimer = 0;
     const FILTER_KEYS = ['q', 'genre', 'lang', 'avail'];
     const syncUrl = () => {
@@ -392,6 +337,15 @@ export default {
 
     const focusFilterButton = () => filterButton.value?.focus();
 
+    // Typing stays smooth: the list follows once the reader pauses.
+    const debouncedQuery = ref(searchQuery.value);
+    let filterTimer = 0;
+    watch(searchQuery, (value) => {
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(() => { debouncedQuery.value = value; }, value ? 140 : 0);
+    });
+    onBeforeUnmount(() => clearTimeout(filterTimer));
+
     const filteredBooks = computed(() => {
       let list = allBooks.value;
 
@@ -409,24 +363,7 @@ export default {
         list = list.filter((b) => Number(b.copies) > 0);
       }
 
-      // Filter Search
-      if (searchQuery.value.trim()) {
-        const words = normalizeBookSearch(searchQuery.value).trim().split(/\s+/);
-        list = list.filter((b) => {
-          return words.every((word) => b._search.includes(word));
-        });
-      }
-
-      // Sort
-      if (sortBy.value === 'title') {
-        list = [...list].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ru'));
-      } else if (sortBy.value === 'year-desc') {
-        list = [...list].sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
-      } else if (sortBy.value === 'copies-desc') {
-        list = [...list].sort((a, b) => Number(b.copies || 0) - Number(a.copies || 0));
-      }
-
-      return list;
+      return sortBooks(searchBooks(list, debouncedQuery.value), sortBy.value);
     });
 
     const visibleBooks = computed(() => {
@@ -473,46 +410,7 @@ export default {
       focusSearch();
     };
 
-    const onRegistered = (payload) => {
-      userEmail.value = payload.email;
-      userName.value = payload.name;
-      userAvatar.value = payload.avatar || '';
-      isLoggedIn.value = true;
-      showRegister.value = false;
-      showProfile.value = true;
-      localStorage.setItem('user', JSON.stringify({ email: payload.email, name: payload.name, avatar: userAvatar.value }));
-      localStorage.setItem('isLoggedIn', 'true');
-    };
-
-    const onLoggedIn = (payload) => {
-      userEmail.value = payload.email;
-      userName.value = payload.name;
-      userAvatar.value = payload.avatar || '';
-      isLoggedIn.value = true;
-      showRegister.value = false;
-      localStorage.setItem('user', JSON.stringify({ email: payload.email, name: payload.name, avatar: userAvatar.value }));
-      localStorage.setItem('isLoggedIn', 'true');
-    };
-
-    const onProfileUpdated = (data) => {
-      if (data.name) userName.value = data.name;
-      if (data.avatar) userAvatar.value = data.avatar;
-    };
-
-    const onLoggedOut = () => {
-      isLoggedIn.value = false;
-      userEmail.value = '';
-      userName.value = '';
-      userAvatar.value = '';
-    };
-
     return {
-      isLoggedIn,
-      userEmail,
-      userName,
-      userAvatar,
-      showRegister,
-      showProfile,
       showFilterModal,
       loading,
       genreList,
@@ -540,10 +438,6 @@ export default {
       onFilterSubmit,
       focusSearch,
       clearSearch,
-      onRegistered,
-      onLoggedIn,
-      onProfileUpdated,
-      onLoggedOut,
       t,
     };
   },

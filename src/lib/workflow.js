@@ -24,8 +24,11 @@ export const REWARD_TYPES = ['certificate', 'diploma', 'achievement', 'prize', '
 export const REWARD_ISSUE_STATUSES = ['requested', 'pending_approval', 'issued', 'rejected', 'revoked'];
 
 // ---------- certificates ----------
+// Certificate pages and pickup codes are found by number alone, so the numbers must not be guessable.
+export const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-export function certificateNumber(date = new Date(), random = Math.random) {
+export function certificateNumber(date = new Date(), random = secureRandom) {
   let tail = '';
   for (let i = 0; i < 8; i += 1) tail += ALPHABET[Math.floor(random() * ALPHABET.length)];
   return `NISK-${date.getFullYear()}-${tail}`;

@@ -3,7 +3,7 @@
   <SiteHeader />
   <main id="main" class="site-main" tabindex="-1">
     <router-view v-slot="{ Component, route }">
-      <transition name="route" mode="out-in">
+      <transition name="route" mode="out-in" :css="animated">
         <component :is="Component" :key="route.matched[0]?.path || route.path" />
       </transition>
     </router-view>
@@ -34,7 +34,12 @@ import { t } from '@/i18n';
 
 const router = useRouter();
 const routeReady = ref(false);
-router.isReady().then(() => { routeReady.value = true; });
+// The first page appears at once; only moving between pages fades.
+const animated = ref(false);
+router.isReady().then(() => {
+  routeReady.value = true;
+  setTimeout(() => { animated.value = true; });
+});
 
 const onboardingClosed = ref(false);
 const postponed = (() => {

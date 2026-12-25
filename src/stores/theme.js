@@ -1,7 +1,7 @@
 // Colour theme: 'light' | 'dark', with 'system' meaning «follow the device».
 // public/theme-init.js applies the theme before the first paint; this store keeps
 // it in sync afterwards and saves the reader's choice.
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 
 const KEY = 'nis_kitap_theme';
 const media = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -23,20 +23,30 @@ function resolved(pref) {
   return media && media.matches ? 'dark' : 'light';
 }
 
-let fadeTimer = 0;
-function apply(value) {
+function paint(value) {
   const root = document.documentElement;
-  // Ease colours over ~half a second, but not on the very first paint.
-  if (root.classList.contains('theme-ready') && root.dataset.theme !== value) {
-    root.classList.add('theme-fade');
-    clearTimeout(fadeTimer);
-    fadeTimer = setTimeout(() => root.classList.remove('theme-fade'), 560);
-  }
   theme.value = value;
   root.dataset.theme = value;
   root.style.colorScheme = value;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', value === 'dark' ? '#0f1318' : '#f6f4ef');
+}
+
+function apply(value) {
+  const root = document.documentElement;
+  // Cross-fade, but not on the very first paint and not when motion is unwelcome.
+  const fade = root.classList.contains('theme-ready') && root.dataset.theme !== value && document.startViewTransition
+    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!fade) {
+    paint(value);
+    return;
+  }
+  root.classList.add('theme-swap');
+  const done = () => root.classList.remove('theme-swap');
+  document.startViewTransition(() => {
+    paint(value);
+    return nextTick();
+  }).finished.then(done, done);
 }
 
 export function setTheme(pref) {

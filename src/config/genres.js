@@ -289,83 +289,38 @@ export const CANONICAL_GENRE_MAP = {
  * Returns canonical genre info by key or canonical name
  */
 export function getGenreMeta(keyOrName) {
-  if (!keyOrName) return null;
-  const clean = String(keyOrName).trim().toLowerCase();
+  return CANONICAL_GENRE_MAP[keyOrName] || genreGroup(keyOrName);
+}
 
-  // Try direct key match
-  if (CANONICAL_GENRE_MAP[keyOrName]) {
-    return CANONICAL_GENRE_MAP[keyOrName];
+// Group of a genre written in any language. An exact name or keyword of any group
+// wins over a partial match: otherwise «Балалар әдебиеті» (children's books) lands
+// in literary studies because of «әдебиет». Catalogs repeat ~100 genre strings, so
+// each one is resolved once.
+const groupCache = new Map();
+export function genreGroup(genre) {
+  const text = String(genre ?? '').trim().toLowerCase();
+  if (!text) return null;
+  let group = groupCache.get(text);
+  if (group === undefined) {
+    const groups = Object.values(CANONICAL_GENRE_MAP);
+    group = groups.find((g) => g.canonical.toLowerCase() === text || g.key.toLowerCase() === text || g.keywords.includes(text))
+      || groups.find((g) => g.keywords.some((k) => text.includes(k) || k.includes(text)))
+      || null;
+    groupCache.set(text, group);
   }
-
-  // Try canonical or keywords match
-  for (const info of Object.values(CANONICAL_GENRE_MAP)) {
-    if (
-      info.canonical.toLowerCase() === clean ||
-      info.key.toLowerCase() === clean ||
-      info.keywords.some((k) => clean.includes(k) || k.includes(clean))
-    ) {
-      return info;
-    }
-  }
-
-  return null;
+  return group;
 }
 
 /**
  * Checks if a book's genre matches a target filter
  */
-// The canonical group of a genre filter depends only on the filter text, so it is
-// resolved once per distinct value instead of once per book on every keystroke.
-const targetCache = new Map();
-
-function resolveTarget(targetGenre) {
-  const key = String(targetGenre);
-  let resolved = targetCache.get(key);
-  if (resolved) return resolved;
-
-  const target = key.toLowerCase().trim();
-  let info = null;
-  for (const group of Object.values(CANONICAL_GENRE_MAP)) {
-    if (
-      group.canonical.toLowerCase() === target ||
-      group.key.toLowerCase() === target ||
-      group.keywords.some((p) => target.includes(p) || p.includes(target))
-    ) {
-      info = group;
-      break;
-    }
-  }
-  resolved = {
-    target,
-    canonical: info ? info.canonical.toLowerCase() : '',
-    keywords: info ? info.keywords : null,
-    stem: target.length > 5 ? target.slice(0, 5) : target,
-  };
-  targetCache.set(key, resolved);
-  return resolved;
-}
-
 export function matchGenre(bookGenres, targetGenre) {
   if (!targetGenre) return true;
-  const { target, canonical, keywords, stem } = resolveTarget(targetGenre);
-  const list = Array.isArray(bookGenres) ? bookGenres : [bookGenres || ''];
-
-  return list.some((bg) => {
-    const b = String(bg).toLowerCase().trim();
-    if (!b) return false;
-
-    if (keywords) {
-      if (canonical === b) return true;
-      if (keywords.some((p) => b.includes(p) || p.includes(b))) return true;
-    }
-
-    // Direct string or substring match
-    if (b === target || b.includes(target) || target.includes(b)) {
-      return true;
-    }
-
-    return b.startsWith(stem) || stem.includes(b);
-  });
+  const list = Array.isArray(bookGenres) ? bookGenres : [bookGenres];
+  const group = genreGroup(targetGenre);
+  if (group) return list.some((genre) => genreGroup(genre) === group);
+  const target = String(targetGenre).trim().toLowerCase();
+  return list.some((genre) => String(genre ?? '').trim().toLowerCase() === target);
 }
 
 /**
@@ -384,18 +339,7 @@ export function getUniqueGenres(books) {
     for (const g of rawGenres) {
       const clean = String(g).trim();
       if (!clean) continue;
-      const lower = clean.toLowerCase();
-
-      let matchedKey = null;
-      for (const [key, info] of Object.entries(CANONICAL_GENRE_MAP)) {
-        if (
-          info.canonical.toLowerCase() === lower ||
-          info.keywords.some((p) => lower.includes(p) || p.includes(lower))
-        ) {
-          matchedKey = key;
-          break;
-        }
-      }
+      const matchedKey = genreGroup(clean)?.key;
 
       if (matchedKey) {
         matchedKeys.add(matchedKey);

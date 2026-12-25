@@ -2,7 +2,7 @@
   <li class="loan-card" :class="[`is-${p.status}`, p.alert && `alert-${p.alert}`]">
     <div class="loan-top">
       <div class="loan-id">
-        <router-link v-if="title" :to="{ name: 'BookDetail', params: { title } }" class="loan-title">{{ title }}</router-link>
+        <router-link v-if="title" :to="{ name: 'BookDetail', params: { title }, query: { id: loan.bookId } }" class="loan-title">{{ title }}</router-link>
         <span class="loan-meta">{{ t('loan.code') }}: <b class="tabular">{{ loan.code || loan.id }}</b></span>
       </div>
       <span v-if="p.alert" class="badge" :class="p.alert === 'overdue' ? 'badge-danger' : 'badge-warning'">{{ t(p.alert === 'overdue' ? 'stages.overdueBadge' : 'stages.lapsedBadge') }}</span>
@@ -33,7 +33,7 @@
 
     <div v-if="canCancel || (p.final && title)" class="loan-actions">
       <button v-if="canCancel" type="button" class="btn btn-danger btn-sm" @click="$emit('cancel', loan)">{{ t('loan.cancel') }}</button>
-      <router-link v-if="p.final && title" :to="{ name: 'BookDetail', params: { title } }" class="btn btn-secondary btn-sm">{{ t('hundred.open') }}</router-link>
+      <router-link v-if="p.final && title" :to="{ name: 'BookDetail', params: { title }, query: { id: loan.bookId } }" class="btn btn-secondary btn-sm">{{ t('hundred.open') }}</router-link>
     </div>
   </li>
 </template>

@@ -35,7 +35,7 @@
       <ul ref="list" class="rec-list" :aria-label="t('recommended.title')">
         <template v-if="books.length">
           <li v-for="(b, i) in loop" :key="i" class="rec-item" :aria-hidden="i >= books.length || undefined">
-            <router-link :to="{ name: 'BookDetail', params: { title: b.title } }" class="rec-book" :tabindex="i >= books.length ? -1 : undefined" draggable="false">
+            <router-link :to="bookRoute(b)" class="rec-book" :tabindex="i >= books.length ? -1 : undefined" draggable="false">
               <BookCover :book="b" class="rec-cover" />
               <span class="rec-title">{{ b.title }}</span>
               <span class="rec-author">{{ b.author }}</span>
@@ -52,7 +52,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import BookCover from '@/components/BookCover.vue';
 import { t } from '@/i18n';
-import { getBooks } from '@/services/bookService';
+import { bookRoute, getBooks } from '@/services/bookService';
+import { whenIdle } from '@/lib/whenIdle';
 import { useDragScroll } from '@/lib/dragScroll';
 
 const SPEED = 26; // px per second: slow and even
@@ -80,6 +81,7 @@ let pos = 0;
 let setWidth = 0;
 let resumeTimer = 0;
 let observer = null;
+let cancelLoad = () => {};
 
 useDragScroll(track, {
   onStart: () => hold(),
@@ -118,8 +120,7 @@ function choose(all) {
   const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const seen = new Set();
   const pool = all.filter((b) => {
-    if (b.visible === false || !(Number(b.copies) > 0)) return false;
-    if (!b.title || !b.author || b.author === 'Не указан' || String(b.description || '').length < 80) return false;
+    if (!(b.copies > 0) || b.author === 'Не указан' || !b.described) return false;
     const key = norm(b.title);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -201,23 +202,24 @@ function nudge(dir) {
 }
 const onVisibility = () => sync();
 
-onMounted(async () => {
+onMounted(() => {
   observer = new IntersectionObserver(([entry]) => { visible.value = entry.isIntersecting; sync(); }, { threshold: 0.15 });
   if (track.value) observer.observe(track.value);
   document.addEventListener('visibilitychange', onVisibility);
-  try {
+  // Below the first screen: the catalog must not compete with it.
+  cancelLoad = whenIdle(async () => {
     books.value = choose(await getBooks());
-  } catch {
-    books.value = [];
-  }
-  requestAnimationFrame(() => {
-    measure();
-    pos = track.value?.scrollLeft || 0;
-    sync();
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      measure();
+      pos = track.value?.scrollLeft || 0;
+      sync();
+    });
   });
   window.addEventListener('resize', measure, { passive: true });
 });
 onBeforeUnmount(() => {
+  cancelLoad();
   cancelAnimationFrame(raf);
   clearTimeout(resumeTimer);
   observer?.disconnect();

@@ -23,12 +23,13 @@
             <div v-if="book.language"><dt>{{ t('book.language') }}</dt><dd>{{ book.language }}</dd></div>
             <div v-if="genre"><dt>{{ t('book.genre') }}</dt><dd>{{ genre }}</dd></div>
             <div v-if="book.year"><dt>{{ t('book.year') }}</dt><dd>{{ book.year }}</dd></div>
-            <div v-if="book.isbn"><dt>{{ t('book.isbn') }}</dt><dd>{{ book.isbn }}</dd></div>
+            <div v-if="details?.isbn"><dt>{{ t('book.isbn') }}</dt><dd>{{ details.isbn }}</dd></div>
           </dl>
 
           <section class="desc" aria-labelledby="description-title">
             <h2 id="description-title" class="section-title">{{ t('book.description') }}</h2>
-            <p>{{ book.description || t('book.noDescription') }}</p>
+            <p v-if="details">{{ details.description || t('book.noDescription') }}</p>
+            <div v-else class="description-skeleton" aria-hidden="true"><span v-for="n in 4" :key="n" class="skeleton" /></div>
           </section>
 
           <section id="reserve" class="fund" :aria-label="t('book.fund')">
@@ -135,7 +136,7 @@ import { useBookTitle } from '@/lib/pageTitle';
 import { t, currentLocale } from '@/i18n';
 import { session } from '@/stores/session';
 import { openLogin, toast } from '@/stores/ui';
-import { getBookByTitle, getBooks, normalizeLanguage } from '@/services/bookService';
+import { getBookByTitle, getBookDetails, getBooks, normalizeLanguage } from '@/services/bookService';
 import { getBookId } from '@/lib/bookId';
 import { displayStatus } from '@/lib/workflow';
 import { errorMessage } from '@/services/api';
@@ -152,7 +153,9 @@ function goBack() {
   if (window.history.state?.back) router.back();
   else router.push('/catalog');
 }
-const book = ref(null);
+const book = shallowRef(null);
+// Description and ISBN: loaded separately, null until they arrive.
+const details = shallowRef(null);
 useBookTitle(book);
 const loading = ref(true);
 const av = ref(null);
@@ -300,6 +303,7 @@ async function removeReview() {
   }
 }
 
+let loadRequest = 0;
 async function load() {
   stops.forEach((s) => s());
   stops = [];
@@ -310,15 +314,16 @@ async function load() {
   ticket.value = null;
   joinKey = '';
   justReserved.value = false;
-  try {
-    book.value = await getBookByTitle(route.params.title);
-    catalog.value = await getBooks();
-  } catch {
-    book.value = book.value || null;
-  }
+  details.value = null;
+  const request = ++loadRequest;
+  const found = await getBookByTitle(route.params.title, String(route.query.id || ''));
+  if (request !== loadRequest) return; // another book was opened meanwhile
+  book.value = found;
+  catalog.value = await getBooks();
   loading.value = false;
-  if (!book.value) return;
-  const id = getBookId(book.value);
+  if (!found) return;
+  const id = getBookId(found);
+  getBookDetails(id).then((d) => { if (request === loadRequest) details.value = d; });
   stops.push(watchAvailability(book.value, (a) => { av.value = a; }));
   getSchoolSettings().then((s) => { holdHours.value = s.holdHours || 48; });
   loadHundredBooks().then((d) => { hundred.value = d.books.find((h) => h.catalogBookId === id) || null; }).catch(() => {});
@@ -326,7 +331,7 @@ async function load() {
   logView(book.value);
 }
 
-watch(() => route.params.title, load, { immediate: true });
+watch(() => [route.params.title, route.query.id], () => { if (route.name === 'BookDetail') load(); }, { immediate: true });
 watch(() => [session.uid, session.emailVerified, bookId.value], async () => {
   stopReader();
   queueRequest++;
@@ -349,6 +354,7 @@ onMounted(() => {
   refreshTimer = setInterval(() => { if (!document.hidden && ticket.value) refreshWaitlist(); }, 60_000);
 });
 onBeforeUnmount(() => {
+  loadRequest += 1;
   stops.forEach((stop) => stop());
   stopReader();
   window.removeEventListener('focus', refreshOnReturn);
@@ -439,4 +445,7 @@ onBeforeUnmount(() => {
   .similar-list::-webkit-scrollbar { display: none; }
   .similar-list > li { scroll-snap-align: start; }
 }
+.description-skeleton { display: grid; gap: 10px; }
+.description-skeleton .skeleton { height: 1em; border-radius: 4px; }
+.description-skeleton .skeleton:last-child { width: 60%; }
 </style>

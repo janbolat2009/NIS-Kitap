@@ -1,13 +1,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import { normalizeBookSearch } from '@/lib/bookSearch';
+import { searchBooks, sortBooks } from '@/lib/bookSearch';
 
 export const PAGE_SIZE = 24;
-
-const SORTERS = {
-  title: (a, b) => (a.title || '').localeCompare(b.title || '', 'ru'),
-  'year-desc': (a, b) => Number(b.year || 0) - Number(a.year || 0),
-  'copies-desc': (a, b) => Number(b.copies || 0) - Number(a.copies || 0),
-};
 
 /**
  * Shared state of a catalog list (language and genre pages): loads the books once,
@@ -57,11 +51,7 @@ export function useBookList({ load, watchSource, extraFilter }) {
     const filter = extraFilter?.();
     if (filter) list = list.filter(filter);
 
-    const words = normalizeBookSearch(debouncedQuery.value).trim().split(/\s+/).filter(Boolean);
-    if (words.length) list = list.filter((b) => words.every((word) => b._search.includes(word)));
-
-    const sorter = SORTERS[sortBy.value];
-    return sorter ? [...list].sort(sorter) : list;
+    return sortBooks(searchBooks(list, debouncedQuery.value), sortBy.value);
   });
 
   const visible = computed(() => filtered.value.slice(0, pages.value * PAGE_SIZE));

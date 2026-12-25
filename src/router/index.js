@@ -1,13 +1,20 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { waitForSession, session } from '@/stores/session';
 import { openLogin, toast } from '@/stores/ui';
+import { preloadCatalog } from '@/services/catalogData';
 
-const genre = (name, file) => ({ path: `/${name}`, name, component: () => import(`@/pages/genres/${file}.vue`) });
+// The page's code and the catalog are downloaded side by side.
+const withCatalog = (load) => () => {
+  preloadCatalog();
+  return load();
+};
+
+const genre = (name, file) => ({ path: `/${name}`, name, component: withCatalog(() => import(`@/pages/genres/${file}.vue`)) });
 
 const routes = [
   { path: '/', name: 'Home', component: () => import('@/pages/Home.vue') },
-  { path: '/catalog', name: 'Catalog', component: () => import('@/pages/Catalog.vue') },
-  { path: '/book/:title', name: 'BookDetail', component: () => import('@/pages/BookDetail.vue') },
+  { path: '/catalog', name: 'Catalog', component: withCatalog(() => import('@/pages/Catalog.vue')) },
+  { path: '/book/:title', name: 'BookDetail', component: withCatalog(() => import('@/pages/BookDetail.vue')) },
   genre('fantastica', 'Fantastica'),
   genre('fantasy', 'Fantasy'),
   genre('detective', 'Detective'),
@@ -15,9 +22,9 @@ const routes = [
   genre('biography', 'Biography'),
   genre('romantica', 'Romantica'),
   genre('poetry', 'Poetry'),
-  { path: '/english', name: 'English', component: () => import('@/pages/languages/EnglishBooks.vue') },
-  { path: '/russian', name: 'Russian', component: () => import('@/pages/languages/RussianBooks.vue') },
-  { path: '/kazakh', name: 'Kazakh', component: () => import('@/pages/languages/KazakhBooks.vue') },
+  { path: '/english', name: 'English', component: withCatalog(() => import('@/pages/languages/EnglishBooks.vue')) },
+  { path: '/russian', name: 'Russian', component: withCatalog(() => import('@/pages/languages/RussianBooks.vue')) },
+  { path: '/kazakh', name: 'Kazakh', component: withCatalog(() => import('@/pages/languages/KazakhBooks.vue')) },
   { path: '/about-us', name: 'AboutUs', component: () => import('@/pages/about-us.vue') },
   { path: '/100-kitap', name: 'HundredBooks', component: () => import('@/pages/HundredBooks.vue') },
   { path: '/100-kitap/:id', name: 'HundredBook', component: () => import('@/pages/HundredBook.vue') },
@@ -71,11 +78,28 @@ function waitForAnchor(hash) {
   });
 }
 
+// «Back» restores the scroll position only when the page is tall enough again: the
+// leaving page fades out first and lists render a moment later.
+function waitForHeight(height) {
+  const deadline = performance.now() + 1000;
+  return new Promise((resolve) => {
+    const check = () => {
+      const ready = !document.querySelector('.route-leave-active') && document.documentElement.scrollHeight >= height;
+      if (ready || performance.now() > deadline) resolve();
+      else requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  });
+}
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   async scrollBehavior(to, from, saved) {
-    if (saved) return saved;
+    if (saved) {
+      await waitForHeight(saved.top + window.innerHeight);
+      return router.currentRoute.value.fullPath === to.fullPath ? saved : false;
+    }
     if (to.hash) {
       const el = await waitForAnchor(to.hash);
       if (router.currentRoute.value.fullPath !== to.fullPath) return false;
@@ -114,6 +138,21 @@ router.beforeEach(async (to) => {
     return first && first.path !== to.path ? { path: first.path } : { path: '/' };
   }
   return true;
+});
+
+// A tab opened before a deploy asks for page files that no longer exist: load the new
+// version of the site at the address the reader wanted. At most once in ten seconds,
+// so a real outage cannot turn into a reload loop.
+router.onError((error, to) => {
+  if (!/dynamically imported module|importing a module script|preload CSS/i.test(String(error?.message))) return;
+  const KEY = 'nk_reloaded_at';
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(KEY)) < 10_000) return;
+    sessionStorage.setItem(KEY, String(Date.now()));
+  } catch {
+    return;
+  }
+  window.location.assign(to.fullPath);
 });
 
 export default router;

@@ -9,6 +9,7 @@
 //   then by title so the list is stable between visits.
 import { getBookId } from './bookId.js';
 import { matchGenre } from '../config/genres.js';
+import { compareTitles } from './bookSearch.js';
 
 // Placeholder genre given to records without one (see bookService.mapBookRecord).
 const NO_GENRE = new Set(['другое', 'other', '']);
@@ -33,26 +34,31 @@ export function similarBooks(current, books, {
   const byLanguage = [];
   for (const book of books) {
     if (!book || book.visible === false) continue;
-    if (book === current || getBookId(book) === currentId || sameText(book.title, current.title)) continue;
-    const shared = currentGenres.length ? currentGenres.filter((g) => matchGenre(genresOf(book), g)).length : 0;
+    if (book === current || sameText(book.title, current.title)) continue;
+    const own = currentGenres.length ? genresOf(book) : [];
+    const shared = own.length ? currentGenres.filter((g) => matchGenre(own, g)).length : 0;
     const sameLang = Boolean(currentLang) && normalizeLanguage(book.language) === currentLang;
     if (shared > 0) byGenre.push({ book, shared, sameLang });
     else if (sameLang) byLanguage.push({ book, shared, sameLang });
   }
 
-  const byTitle = (a, b) => String(a.book.title || '').localeCompare(String(b.book.title || ''), 'ru');
+  const byTitle = (a, b) => compareTitles(a.book, b.book);
   const byAvailability = (a, b) => Number(isAvailable(b.book)) - Number(isAvailable(a.book));
   byGenre.sort((a, b) => (b.shared - a.shared) || (Number(b.sameLang) - Number(a.sameLang)) || byAvailability(a, b) || byTitle(a, b));
-  byLanguage.sort((a, b) => byAvailability(a, b) || byTitle(a, b));
 
-  const seen = new Set();
+  const seen = new Set([currentId]);
   const out = [];
-  for (const { book } of [...byGenre, ...byLanguage]) {
-    const id = getBookId(book);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push(book);
-    if (out.length >= limit) break;
-  }
+  const take = (list) => {
+    for (const { book } of list) {
+      if (out.length >= limit) return;
+      const id = getBookId(book);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push(book);
+    }
+  };
+  take(byGenre);
+  // Thousands of books share a language: sort them only when the genre was not enough.
+  if (out.length < limit) take(byLanguage.sort((a, b) => byAvailability(a, b) || byTitle(a, b)));
   return out;
 }
